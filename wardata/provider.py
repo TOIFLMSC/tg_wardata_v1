@@ -63,24 +63,12 @@ def key(local):
         return os.environ["OPENAI_API_KEY"]
     if not configured(local):
         raise HTTPException(409, "Нужен локальный ключ OpenAI")
-    import ctypes as ct
+    from .protection import unseal
 
-    class Blob(ct.Structure):
-        _fields_ = [("size", ct.c_uint32), ("data", ct.c_void_p)]
-
-    encrypted = bytes.fromhex((local.home / "openai.dpapi").read_text("ascii"))
-    buffer = ct.create_string_buffer(encrypted)
-    src = Blob(len(encrypted), ct.addressof(buffer))
-    output = Blob()
-    if not ct.windll.crypt32.CryptUnprotectData(
-        ct.byref(src), None, None, None, None, 1, ct.byref(output)
-    ):
-        raise HTTPException(503, "Не удалось открыть ключ текущего пользователя Windows")
     try:
-        return ct.string_at(output.data, output.size).decode("utf-16-le").strip()
-    finally:
-        ct.memset(output.data, 0, output.size)
-        ct.windll.kernel32.LocalFree(ct.c_void_p(output.data))
+        return unseal(local.home / "openai.dpapi").strip()
+    except (ValueError, OSError) as exc:
+        raise HTTPException(503, "Не удалось открыть ключ текущего пользователя Windows") from exc
 
 
 def audio_sample():

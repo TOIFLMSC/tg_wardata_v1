@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, date, useGet } from "./api";
+import { Telegram } from "./Telegram";
 type Flags = { photo: boolean; video: boolean; audio: boolean };
 type Rules = {
   media_analysis: Flags;
@@ -91,6 +92,7 @@ function Options({
 }
 
 export function Sources() {
+  const [connected, setConnected] = useState(false);
   const [v, refresh] = useState(0),
     [id, choose] = useState(0);
   const { data, error } = useGet<Source[]>("sources", v);
@@ -109,6 +111,7 @@ export function Sources() {
         <h1>Источники</h1>
         <button onClick={() => choose(0)}>Добавить канал</button>
       </div>
+      <Telegram onConnection={setConnected} />
       {error && <p role="alert">{error}</p>}
       <div className="grid">
         <section className="block">
@@ -145,7 +148,7 @@ export function Sources() {
           {selected ? (
             <Editor source={selected} reload={reload} />
           ) : (
-            <Create reload={reload} />
+            <Create reload={reload} connected={connected} />
           )}
         </aside>
       </div>
@@ -153,7 +156,13 @@ export function Sources() {
   );
 }
 
-function Create({ reload }: { reload: (id: number) => void }) {
+function Create({
+  reload,
+  connected,
+}: {
+  reload: (id: number) => void;
+  connected: boolean;
+}) {
   const [origin, mode] = useState("telegram"),
     [handle, type] = useState(""),
     [preview, set] = useState<Preview>(),
@@ -224,7 +233,9 @@ function Create({ reload }: { reload: (id: number) => void }) {
       </label>
       {waiting && (
         <p className="note">
-          Ожидаем проверки через локальный процесс telegram.
+          {connected
+            ? "Проверяем канал через Telegram…"
+            : "Проверка продолжится после подключения Telegram."}
         </p>
       )}
       {preview?.external_id && (
@@ -235,6 +246,7 @@ function Create({ reload }: { reload: (id: number) => void }) {
       <Options value={analysis} change={change} />
       {origin === "telegram" && (
         <small>
+          {!connected && "Для проверки подключите Telegram выше. "}
           Сбор останется выключенным до регистрации основания и разрешённых
           операций.
         </small>
@@ -242,7 +254,13 @@ function Create({ reload }: { reload: (id: number) => void }) {
       {(error || preview?.error || issue) && (
         <p role="alert">{error || preview?.error || issue}</p>
       )}
-      <button disabled={waiting && !issue} className="primary">
+      <button
+        disabled={
+          (waiting && !issue) ||
+          (origin === "telegram" && !connected && !preview?.external_id)
+        }
+        className="primary"
+      >
         {preview?.external_id ? "Создать источник" : "Проверить канал"}
       </button>
     </form>

@@ -1,3 +1,57 @@
+.telegram {
+  margin: 24px 0;
+  padding: 16px 20px;
+  background: var(--faint);
+  border-left: 4px solid var(--accent);
+}
+.telegram h2 {
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: bold;
+  line-height: 1.4;
+}
+.telegram-hint {
+  display: block;
+  margin-top: 4px;
+}
+.telegram-qr h3 {
+  font:
+    normal clamp(23px, 3vw, 29px)/1.13 Georgia,
+    serif;
+}
+.telegram-qr figure {
+  width: 246px;
+  max-width: 100%;
+  text-align: center;
+  margin-inline: auto;
+}
+.telegram-qr figcaption {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.telegram-qr,
+.telegram form {
+  margin-top: 16px;
+}
+.telegram-qr .qr-placeholder,
+.telegram-qr img {
+  display: block;
+  aspect-ratio: 1;
+  width: 246px;
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.telegram-qr div {
+  flex: 1 1 270px;
+  min-width: 0;
+}
+.telegram form {
+  align-items: end;
+}
+.telegram form small {
+  flex-basis: 100%;
+}
 .picker-field ul {
   margin-top: 0;
 }
