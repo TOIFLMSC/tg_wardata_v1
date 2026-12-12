@@ -7,11 +7,18 @@ export async function api<T>(
 ): Promise<T> {
   const response = await fetch("/v1/" + url, {
     method: body === undefined ? "GET" : "POST",
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body instanceof FormData
+        ? body
+        : body === undefined
+          ? undefined
+          : JSON.stringify(body),
     ...options,
     headers: {
       "X-WarData": "1",
-      "Content-Type": "application/json",
+      ...(body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
       ...options.headers,
     },
   });

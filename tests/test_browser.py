@@ -19,3 +19,15 @@ def test_ui(page):
     expect(page.locator(".entry")).to_be_visible()
     page.get_by_text("Выйти").click()
     expect(page.get_by_label("Локальный ключ")).to_be_visible()
+
+
+def test_full_search(page):
+    page.get_by_text("Фильтры и поиск по фото").click()
+    page.get_by_label("Поиск по тексту").fill("экспозиция")
+    page.get_by_label("Выдача").select_option("all")
+    page.get_by_label("С какого дня").fill("2025-05-24")
+    page.get_by_role("button", name="Применить").click()
+    expect(page.get_by_text("Совпало 1", exact=False)).to_be_visible()
+    expect(page.locator("article")).to_contain_text("Север")
+    page.set_viewport_size({"width": 390, "height": 812})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

@@ -80,6 +80,9 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
         """INSERT INTO projections(revision,fields) VALUES(%s,%s) RETURNING id""",
         (revision, Jsonb({"body": body})),
     ).fetchone()["id"]
+    from .retrieval import index
+
+    index(db, projection, {"body": body})
     db.execute("UPDATE revisions SET projection=%s WHERE id=%s", (projection, revision))
     db.execute(
         "UPDATE posts SET current_revision=%s,source_version=%s,published_at=%s WHERE id=%s",
@@ -143,7 +146,7 @@ JOIN = """ FROM posts p JOIN sources s ON s.id=p.source_id JOIN revisions r ON r
         JOIN projections x ON x.id=r.projection """
 
 
-def detail(db, user, pid, revision=None):
+def detail(db, user, pid, revision=None, projection=None):
     clause, args = visible(user)
     post = db.execute(
         f"""SELECT {COLUMNS} {JOIN} WHERE {clause} AND p.id=%s
@@ -152,6 +155,14 @@ def detail(db, user, pid, revision=None):
     ).fetchone()
     if not post:
         raise HTTPException(404, "Публикация недоступна")
+    if projection is not None:
+        layer = db.execute(
+            "SELECT fields FROM projections WHERE id=%s AND revision=%s",
+            (projection, post["revision"]),
+        ).fetchone()
+        if not layer:
+            raise HTTPException(404, "Нет версии разметки")
+        post.update(projection=projection, fields=layer["fields"])
     post["steps"] = db.execute(
         """SELECT id,kind,payload->>'stage' stage,status,reason,fence FROM jobs WHERE revision=%s ORDER BY id""",
         (post["revision"],),

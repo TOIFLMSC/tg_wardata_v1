@@ -15,6 +15,7 @@ def sample(pool):
     with pool.connection() as db:
         from .capacity import capacity
 
+        db.execute("DELETE FROM selections WHERE expires_at<=now()")
         usage = capacity(db)
         metrics.update(usage)
         if usage["free"] < 64_000_000:
@@ -58,6 +59,20 @@ def series(db, hours=1, stage=None):
     by_time = {r["t"]: r["metrics"] for r in rows}
     counts = {r["t"]: r["observations"] for r in rows}
     for sql in [
+        """SELECT date_bin(%s,at,%s) t, count(*) queries,
+        count(*) FILTER(WHERE hits=0) empty_results,
+        count(*) FILTER(WHERE status='partial') partial,
+        count(*) FILTER(WHERE status='error') search_errors,
+        count(*) FILTER(WHERE kind='selection') selections,
+        count(*) FILTER(WHERE kind='page') pages,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY duration_ms) FILTER(WHERE kind='page') page_ms,
+        percentile_cont(.50) WITHIN GROUP(ORDER BY duration_ms) FILTER(WHERE kind NOT IN ('selection','page')) search50,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY duration_ms) FILTER(WHERE kind NOT IN ('selection','page')) search95,
+        percentile_cont(.99) WITHIN GROUP(ORDER BY duration_ms) FILTER(WHERE kind NOT IN ('selection','page')) search99
+        FROM monitor.queries WHERE at>=%s GROUP BY 1""",
+        """SELECT date_bin(%s,finished_at,%s) t,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY extract(epoch FROM finished_at-created_at)) index95
+        FROM jobs WHERE finished_at>=%s AND kind='index' GROUP BY 1""",
         """SELECT date_bin(%s,observed,%s) t,
         count(*) FILTER(WHERE mode='live' AND outcome='new') arrivals,
         count(*) FILTER(WHERE mode!='live' AND outcome='new') history,

@@ -14,7 +14,17 @@ export type Asset = {
   mime: string;
   compression: string;
 };
-export function Attachment({ item, admin }: { item: Asset; admin: boolean }) {
+export function Attachment({
+  item,
+  admin,
+  similar,
+  ms,
+}: {
+  item: Asset;
+  admin: boolean;
+  similar: (id: number) => void;
+  ms?: number;
+}) {
   const url = "/v1/assets/" + item.id;
   const [pinned, pin] = useState(item.pinned),
     [error, fail] = useState("");
@@ -40,7 +50,11 @@ export function Attachment({ item, admin }: { item: Asset; admin: boolean }) {
       {available && (
         <>
           {item.kind === "video" && (
-            <video controls preload="metadata" src={url} />
+            <video
+              controls
+              preload="metadata"
+              src={url + (ms ? "#t=" + ms / 1000 : "")}
+            />
           )}
           {item.kind === "audio" && (
             <audio controls preload="metadata" src={url} />
@@ -51,6 +65,9 @@ export function Attachment({ item, admin }: { item: Asset; admin: boolean }) {
             </a>
           </p>
         </>
+      )}
+      {item.kind === "photo" && item.has_thumb && (
+        <button onClick={() => similar(item.id)}>Найти похожие</button>
       )}
       {item.original_state === "present" && admin && (
         <button

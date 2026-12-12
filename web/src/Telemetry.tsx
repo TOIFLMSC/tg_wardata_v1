@@ -43,6 +43,18 @@ const metrics: Metric[] = [
   ["pending", "В очереди", ""],
   ["running", "В работе", ""],
   ["age", "Возраст очереди", "с"],
+  ["queries", "Запросы", ""],
+  ["empty_results", "Пустые выдачи", ""],
+  ["partial", "Неполный охват", ""],
+  ["search_errors", "Ошибки поиска", ""],
+  ["search50", "Поиск · медиана", "мс"],
+  ["search95", "Поиск · p95", "мс"],
+  ["search99", "Поиск · p99", "мс"],
+  ["index95", "Индексация · p95", "с"],
+  ["selections", "Выборки", ""],
+  ["pages", "Страницы", ""],
+  ["page_ms", "Страница · p95", "мс"],
+  ["unconfirmed", "Ожидают подтверждения", ""],
 ];
 function Plot({
   points,
@@ -122,6 +134,13 @@ function Plot({
 }
 export function Telemetry() {
   const [stage, filter] = useState("");
+  const [tab, switchTo] = useState(0);
+  const ranges = [
+    [0, 10],
+    [10, 20],
+    [20, 34],
+    [34, metrics.length],
+  ];
   const [hours, period] = useState(1),
     [index, pick] = useState(-1),
     [tick, refresh] = useState(0),
@@ -195,8 +214,25 @@ export function Telemetry() {
               onChange={(e) => pick(+e.target.value)}
             />
           </label>
+          <div className="row">
+            {[
+              "Публикации",
+              "Модели и расходы",
+              "Ресурсы и очередь",
+              "Поиск и Заря",
+            ].map((label, n) => (
+              <button
+                key={label}
+                aria-pressed={tab === n}
+                className={tab === n ? "primary" : ""}
+                onClick={() => switchTo(n)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="plots">
-            {metrics.map((m) => (
+            {metrics.slice(...ranges[tab]).map((m) => (
               <Plot key={m[0]} metric={m} points={data} pick={pick} index={i} />
             ))}
           </div>

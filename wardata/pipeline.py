@@ -136,5 +136,8 @@ def project(db, revision):
         VALUES(%s,%s,%s::vector) RETURNING id""",
         (revision, Jsonb(fields), vector),
     ).fetchone()["id"]
+    from .retrieval import index
+
+    index(db, projection, fields)
     db.execute("UPDATE revisions SET projection=%s WHERE id=%s", (projection, revision))
     return projection

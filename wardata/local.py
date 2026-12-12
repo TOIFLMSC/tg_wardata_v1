@@ -133,6 +133,9 @@ class Local:
         with connect(**self.options()) as db:
             if schema:
                 migrate(db)
+                from .retrieval import rebuild
+
+                rebuild(db)
 
     def start(self):
         try:

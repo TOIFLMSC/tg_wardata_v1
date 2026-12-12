@@ -127,13 +127,18 @@ def create_app(local, monitor=True):
     def me(user: User):
         return {"role": user.role}
 
-    @app.post("/v1/search")
-    def search(query: archive.Query, user: User, db: DB):
-        return archive.search(db, user, query)
+    from .selections import router as retrieval
+
+    app.include_router(retrieval)
+    from .similar import router as photos
+
+    app.include_router(photos)
 
     @app.get("/v1/posts/{pid}")
-    def detail(pid: int, user: User, db: DB, revision: int | None = None):
-        return archive.detail(db, user, pid, revision)
+    def detail(
+        pid: int, user: User, db: DB, revision: int | None = None, projection: int | None = None
+    ):
+        return archive.detail(db, user, pid, revision, projection)
 
     @app.get("/v1/telemetry/health")
     def health(user: Admin, db: DB):
