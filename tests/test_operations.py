@@ -96,7 +96,7 @@ def test_stop_during_start_probe(tmp_path, monkeypatch):
     from wardata.local import Local
 
     local = Local(tmp_path, 1)
-    monkeypatch.setattr(Local, "initialize", lambda self: None)
+    monkeypatch.setattr(Local, "initialize", lambda self, **kw: None)
 
     def startup_probe(local):
         (local.home / "stop.request").touch()
@@ -143,3 +143,25 @@ def test_repeat_processing_preserves_initial_completion(pool):
         db.execute("UPDATE jobs SET finished_at=now(),status='ready' WHERE finished_at IS NULL")
         assert any(p.get("reprocessed") == 1 for p in totals())
         assert any(p.get("completed") == 1 and p.get("p95") == 2 for p in totals())
+
+
+def test_stop_during_database_startup(tmp_path, monkeypatch):
+    from wardata import runtime
+    from wardata.local import Local
+
+    local = Local(tmp_path / "fresh", 1)
+
+    def startup(instance, **kw):
+        with runtime.manager_lock(instance) as available:
+            assert not available
+        (instance.home / "stop.request").touch()
+
+    monkeypatch.setattr(Local, "initialize", startup)
+    monkeypatch.setattr(runtime, "probe", lambda l: {"api": False})
+
+    def unexpected_start(name):
+        raise AssertionError(name)
+
+    monkeypatch.setattr(runtime, "start_child", unexpected_start)
+    runtime.managed(local)
+    assert (local.home / "runtime.json").exists()

@@ -71,7 +71,7 @@ class Local:
             "sslmode": "disable",
         }
 
-    def initialize(self, schema=True):
+    def prepare_home(self):
         if (
             self.home.exists()
             and not (self.home / "bootstrap").exists()
@@ -95,6 +95,10 @@ class Local:
             )
         for key in ["bootstrap", "archive", "admin", "reader", "service", "signing", "bridge"]:
             secret(self.home / key)
+
+    def initialize(self, schema=True, *, prepared=False):
+        if not prepared:
+            self.prepare_home()
         if not (self.cluster / "PG_VERSION").exists():
             self.run(
                 "initdb",

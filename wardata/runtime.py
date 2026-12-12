@@ -123,12 +123,13 @@ def manager_lock(local):
 
 
 def managed(local):
-    local.initialize()
+    local.prepare_home()
     with manager_lock(local) as acquired:
         if not acquired:
             raise RuntimeError("Уже запущено")
         flag = local.home / "stop.request"
         flag.unlink(missing_ok=True)
+        local.initialize(prepared=True)
         if probe(local)["api"]:
             raise RuntimeError("API уже работает отдельно")
         children = {}
