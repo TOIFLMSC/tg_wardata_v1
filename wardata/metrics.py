@@ -110,12 +110,14 @@ def series(db, hours=1, stage=None, model=None):
         count(*) FILTER(WHERE parts>1 AND outcome='new') albums,
         count(*) FILTER(WHERE outcome NOT IN ('new','edited','removed','duplicate')) skipped
         FROM deliveries WHERE observed>=%s GROUP BY 1""",
-        """WITH complete AS (SELECT revision,max(finished_at) stamp,
+        """WITH complete AS (SELECT revision,coalesce(payload->>'run','first') batch,max(finished_at) stamp,
         extract(epoch FROM max(finished_at)-min(created_at))::float8 elapsed FROM jobs
-        WHERE revision IS NOT NULL GROUP BY revision HAVING bool_and(finished_at IS NOT NULL))
-        SELECT date_bin(%s,stamp,%s) t,count(*) completed,
-        percentile_cont(.5) WITHIN GROUP(ORDER BY elapsed) p50,
-        percentile_cont(.95) WITHIN GROUP(ORDER BY elapsed) p95 FROM complete WHERE stamp>=%s GROUP BY 1""",
+        WHERE revision IS NOT NULL GROUP BY revision,batch HAVING bool_and(finished_at IS NOT NULL))
+        SELECT date_bin(%s,stamp,%s) t,count(*) FILTER (WHERE batch='first') completed,
+        count(*) FILTER (WHERE batch!='first') reprocessed,
+        percentile_cont(.5) WITHIN GROUP(ORDER BY elapsed) FILTER (WHERE batch='first') p50,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY elapsed) FILTER (WHERE batch='first') p95
+        FROM complete WHERE stamp>=%s GROUP BY 1""",
     ]:
         for record in db.execute(sql, (step, start, start)):
             t = record.pop("t")
@@ -144,6 +146,7 @@ def series(db, hours=1, stage=None, model=None):
                 "skipped",
                 "albums",
                 "completed",
+                "reprocessed",
                 "calls",
                 "queries",
                 "pages",

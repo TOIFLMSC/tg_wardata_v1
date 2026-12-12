@@ -50,6 +50,9 @@ def test_recipient_binding(client, pool, local):
     assert request("GET", url + "/items").json()["items"][0]["ordinal"] == 1
     assert request("POST", url + "/ack", obj={"ordinals": [1]}).is_success
     assert sample(pool)["unconfirmed"] == 0
+    with pool.connection() as db:
+        db.execute("UPDATE posts SET removed_at=now()")
+    assert request("GET", url).status_code == 410
     assert client.post(
         target, json={"audience_id": "a" * 32, "version": 1, "enable": False}
     ).is_success
@@ -71,6 +74,19 @@ def test_ranked_snapshot(client, pool, local):
         headers={"Idempotency-Key": "top"},
     ).json()
     assert run["coverage"]["mode"] == "ranked" and run["counts"]["yes"] == 4
+
+
+def test_years_by_date_field(client, local, pool):
+    from test_enrichment import drain
+
+    login(client, local)
+    with pool.connection() as db:
+        seed(db)
+        db.execute("UPDATE posts SET published_at='2026-03-01 10:00+00'")
+    drain(pool)
+    assert client.get("/v1/years").json() == [2026]
+    for field in ("event", "mentioned"):
+        assert client.get("/v1/years?date_field=" + field).json() == [2025]
 
 
 def test_matching_ocr_in_excerpt():

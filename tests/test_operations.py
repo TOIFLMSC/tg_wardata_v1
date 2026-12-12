@@ -89,3 +89,57 @@ def test_alert_without_sample(client, local, pool):
         assert not db.execute("SELECT 1 FROM monitor.queries WHERE status='error'").fetchone()
         db.execute("UPDATE settings SET quota=1")
     assert client.get("/v1/telemetry/health").json()["critical_space"]
+
+
+def test_stop_during_start_probe(tmp_path, monkeypatch):
+    from wardata import runtime
+    from wardata.local import Local
+
+    local = Local(tmp_path, 1)
+    monkeypatch.setattr(Local, "initialize", lambda self: None)
+
+    def startup_probe(local):
+        (local.home / "stop.request").touch()
+        return {"api": False}
+
+    monkeypatch.setattr(runtime, "probe", startup_probe)
+
+    def unexpected_start(name):
+        raise AssertionError(name)
+
+    monkeypatch.setattr(runtime, "start_child", unexpected_start)
+    runtime.managed(local)
+
+
+def test_trace_grant(client, pool, local):
+    from conftest import login
+
+    login(client, local)
+    with pool.connection() as db:
+        seed(db)
+        revision = db.execute("SELECT id FROM revisions").fetchone()["id"]
+    path = f"/v1/telemetry/traces/{revision}"
+    assert client.get(path).status_code == 200
+    with pool.connection() as db:
+        db.execute("UPDATE sources SET valid_until=now()-interval '1 minute'")
+    assert client.get(path).status_code == 403
+
+
+def test_repeat_processing_preserves_initial_completion(pool):
+    from wardata.pipeline import reprocess
+
+    with pool.connection() as db:
+        seed(db)
+        source = db.execute("SELECT * FROM sources").fetchone()
+        revision = db.execute("SELECT id FROM revisions").fetchone()["id"]
+        db.execute("""UPDATE jobs SET created_at=now()-interval '62 seconds',
+        finished_at=now()-interval '60 seconds',status='ready'""")
+        reprocess(db, source, revision)
+
+        def totals():
+            return [r["values"] for r in series(db) if r["values"]]
+
+        assert any(p.get("completed") == 1 and p.get("p95") == 2 for p in totals())
+        db.execute("UPDATE jobs SET finished_at=now(),status='ready' WHERE finished_at IS NULL")
+        assert any(p.get("reprocessed") == 1 for p in totals())
+        assert any(p.get("completed") == 1 and p.get("p95") == 2 for p in totals())

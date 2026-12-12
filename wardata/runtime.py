@@ -127,10 +127,10 @@ def managed(local):
     with manager_lock(local) as acquired:
         if not acquired:
             raise RuntimeError("Уже запущено")
-        if probe(local)["api"]:
-            raise RuntimeError("API уже работает отдельно")
         flag = local.home / "stop.request"
         flag.unlink(missing_ok=True)
+        if probe(local)["api"]:
+            raise RuntimeError("API уже работает отдельно")
         children = {}
         starts = {}
         try:
@@ -164,8 +164,9 @@ def shutdown(local):
     with manager_lock(local) as acquired:
         if acquired:
             raise RuntimeError("Нет запущенного комплекта")
-    (local.home / "stop.request").touch()
     while True:
+        # A concurrent startup may have just cleared the previous stop marker.
+        (local.home / "stop.request").touch()
         with manager_lock(local) as acquired:
             if acquired:
                 if (local.cluster / "postmaster.pid").exists():

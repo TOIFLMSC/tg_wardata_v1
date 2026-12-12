@@ -199,6 +199,7 @@ def rerun(rid: int, user: Admin, db: DB):
 
 @router.get("/telemetry/traces/{rid}")
 def trace(rid: int, user: Admin, db: DB):
+    target(db, rid)
     return db.execute(
         """SELECT j.id,j.kind,j.created_at,j.payload->>'stage' stage,j.status,j.reason,
         j.finished_at,a.fence,a.started,a.finished,a.result FROM jobs j LEFT JOIN attempts a

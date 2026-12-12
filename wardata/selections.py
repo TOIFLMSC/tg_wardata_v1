@@ -64,6 +64,16 @@ def check(db, user, rid):
         ).fetchone()
     ):
         raise HTTPException(403, "Публикация скрыта")
+    if (
+        user.role == "service"
+        and db.execute(
+            """SELECT 1 FROM selection_items i JOIN posts p ON p.id=i.post_id
+           WHERE i.selection=%s AND i.decision='yes'
+             AND i.removed_at IS DISTINCT FROM p.removed_at LIMIT 1""",
+            (rid,),
+        ).fetchone()
+    ):
+        raise HTTPException(410, "Статус оригинала изменился. Обновите выборку")
     return run
 
 
@@ -84,8 +94,25 @@ def catalog(user: User, db: DB):
 
 
 @router.get("/years")
-def years(user: User, db: DB):
+def years(user: User, db: DB, date_field: Literal["published", "event", "mentioned"] = "published"):
     clause, args = visible(user)
+    if date_field != "published":
+        path = "$.events[*].dates[*]" if date_field == "event" else "$.dates[*]"
+        return [
+            r["year"]
+            for r in db.execute(
+                f"""SELECT DISTINCT y AS year FROM posts p
+                JOIN sources s ON p.source_id=s.id
+                JOIN revisions r ON r.id=p.current_revision
+                JOIN projections x ON x.id=r.projection
+                CROSS JOIN LATERAL jsonb_path_query(x.fields,%s::jsonpath) d
+                CROSS JOIN LATERAL generate_series(
+                  extract(year FROM (d->>'start')::date)::int,
+                  extract(year FROM ((d->>'end_exclusive')::date-1))::int) y
+                WHERE {clause} ORDER BY year""",
+                (path, *args),
+            )
+        ]
     return [
         r["year"]
         for r in db.execute(

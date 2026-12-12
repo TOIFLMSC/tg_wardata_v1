@@ -16,7 +16,8 @@ const metrics: Metric[] = [
   ["albums", "Альбомы", ""],
   ["duplicates", "Повторы", ""],
   ["skipped", "Пропущены", ""],
-  ["completed", "Завершено", ""],
+  ["completed", "Первичная обработка", ""],
+  ["reprocessed", "Повторная обработка", ""],
   ["p50", "На пост · медиана", "с"],
   ["p95", "На пост · p95", "с"],
   ["calls", "Вызовы моделей", ""],
@@ -157,9 +158,15 @@ export function Telemetry() {
   const [stage, filter] = useState("");
   const [tab, switchTo] = useState(0);
   const ranges = [
-    [0, 10],
-    [10, 20],
-    [20, metrics.findIndex((m) => m[0] === "queries")],
+    [0, metrics.findIndex((m) => m[0] === "calls")],
+    [
+      metrics.findIndex((m) => m[0] === "calls"),
+      metrics.findIndex((m) => m[0] === "used"),
+    ],
+    [
+      metrics.findIndex((m) => m[0] === "used"),
+      metrics.findIndex((m) => m[0] === "queries"),
+    ],
     [metrics.findIndex((m) => m[0] === "queries"), metrics.length],
   ];
   const [hours, period] = useState(1),
