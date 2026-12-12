@@ -1,0 +1,146 @@
+.picker-field ul {
+  margin-top: 0;
+}
+form.search button {
+  margin-top: 0;
+}
+.grid aside input {
+  min-width: 0;
+}
+.bar {
+  min-height: 68px;
+}
+figure img,
+figure video,
+figure audio {
+  max-width: 100%;
+  display: block;
+}
+.field {
+  display: contents;
+}
+.logout {
+  color: white;
+  background: transparent;
+  margin-left: auto;
+}
+.logout:hover {
+  color: var(--ink);
+}
+.login {
+  max-width: min(92%, 460px);
+  margin: 7vh auto;
+}
+.login h1 {
+  padding-bottom: 22px;
+  border-bottom: 2px solid;
+  margin-bottom: 22px;
+}
+[role="alert"] {
+  color: var(--rust);
+}
+.search > * + * {
+  margin: 0;
+}
+button.entry {
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 400;
+}
+button.entry:hover {
+  background: #e2eee4;
+}
+.copy {
+  white-space: pre-wrap;
+}
+.plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px 30px;
+}
+.plots figure {
+  padding: 10px 0;
+  margin: 0;
+}
+.plots figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.plots figcaption strong {
+  font:
+    24px Georgia,
+    serif;
+}
+.plots .chart {
+  margin: 0;
+  cursor: crosshair;
+}
+input[type="range"] {
+  padding-inline: 0;
+}
+@media (max-width: 940px) {
+  .picker-field ul {
+    margin-top: 0;
+  }
+  form.search button {
+    margin-top: 0;
+  }
+  .grid aside input {
+    min-width: 0;
+  }
+  .bar {
+    padding: 14px 0;
+  }
+}
+.archive-filters {
+  margin: 0 0 1.5rem;
+  border-block: 1px solid var(--line);
+  padding: 0.75rem 0;
+}
+.archive-filters summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+}
+.archive-filters .plots {
+  margin-block: 1.2rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+}
+.archive-filters label,
+.archive-filters input,
+.archive-filters select {
+  min-width: 0;
+  max-width: 100%;
+}
+.entry[aria-current="true"] {
+  background: #e2eee4;
+}
+@media (max-width: 760px) {
+  .reading .archive-filters {
+    display: none;
+  }
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 12px;
+}
+.axis span:last-child {
+  text-align: right;
+}
+.plots figcaption {
+  gap: 10px;
+}
+.plots figcaption strong {
+  text-align: right;
+}
+nav a:not([aria-current]):hover {
+  border-color: transparent;
+  text-decoration: underline;
+}
