@@ -96,6 +96,10 @@ def restore(local, path):
 
     with connect(**local.options()) as db:
         verify(local, db, replay=True)
+        # Bindings may have been withdrawn after the copied snapshot.
+        db.execute("""UPDATE sources SET readers=ARRAY(
+            SELECT name FROM unnest(readers) name WHERE name NOT LIKE 'zarya:%')""")
+        db.execute("DELETE FROM selections WHERE owner_name LIKE 'service:%'")
         from .media import blob_path
 
         for blob in db.execute("SELECT source_id,sha FROM blobs WHERE state='present'"):

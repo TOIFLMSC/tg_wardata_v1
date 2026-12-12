@@ -82,7 +82,16 @@ def create_app(local, monitor=True):
             ):
                 return JSONResponse({"detail": "Недопустимый источник запроса"}, 403)
             token = request.cookies.get("wd")
-            if token in sessions:
+            if "authorization" in request.headers:
+                from .bridge import authenticate
+
+                try:
+                    request.state.user = await asyncio.to_thread(
+                        authenticate, request, await request.body()
+                    )
+                except HTTPException as exc:
+                    return JSONResponse({"detail": exc.detail}, exc.status_code)
+            elif token in sessions:
                 user, expires = sessions[token]
                 if expires > time.monotonic():
                     request.state.user = user

@@ -44,5 +44,6 @@ def visible(user):
         clause += " AND NOT s.hidden AND NOT p.hidden AND %s=ANY(s.readers)"
         args.append(user.name)
     if user.role == "service":
-        clause += " AND 'brief'=ANY(s.permissions)"
+        clause += """ AND 'brief'=ANY(s.permissions) AND (s.origin='synthetic'
+                     OR ('openai'=ANY(s.permissions) AND 'model'=ANY(s.permissions)))"""
     return clause, args

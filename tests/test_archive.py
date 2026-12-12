@@ -89,6 +89,7 @@ def test_queue(pool):
 def test_backup(pool, local, tmp_path):
     with pool.connection() as db:
         seed(db)
+        db.execute("UPDATE sources SET readers=array_append(readers,'zarya:former:1')")
     path = tmp_path / "backup"
     backup(local, path)
     copy = Local(tmp_path / "isolated", port())
@@ -99,6 +100,7 @@ def test_backup(pool, local, tmp_path):
     try:
         restore(copy, path)
         with connect(**copy.options()) as db:
+            assert db.execute("SELECT readers FROM sources").fetchone()["readers"] == ["reader"]
             assert len(search(db, Actor("reader", "reader"), Query())["hits"]) == 1
     finally:
         if (copy.cluster / "postmaster.pid").exists():

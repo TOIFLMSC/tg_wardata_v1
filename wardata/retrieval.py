@@ -188,6 +188,7 @@ class Match(Strict):
 
 
 class Query(Strict):
+    mode: Literal["selection", "ranked"] = "selection"
     scope: Scope = Field(default_factory=Scope)
     match: Match = Field(default_factory=Match)
     text: str = Field(default="", max_length=1024)

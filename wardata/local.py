@@ -93,7 +93,7 @@ class Local:
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-        for key in ["bootstrap", "archive", "admin", "reader", "service", "signing"]:
+        for key in ["bootstrap", "archive", "admin", "reader", "service", "signing", "bridge"]:
             secret(self.home / key)
         if not (self.cluster / "PG_VERSION").exists():
             self.run(

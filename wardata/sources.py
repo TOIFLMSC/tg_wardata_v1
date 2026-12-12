@@ -163,7 +163,7 @@ class Grant(Strict):
     withdrawal: str = Field(min_length=3, max_length=255)
     valid_until: AwareDatetime
     permissions: list[Literal["archive", "media", "read", "model", "embedding", "brief", "openai"]]
-    readers: list[str] = Field(default_factory=list)
+    readers: list[Literal["reader"]] = Field(default_factory=list)
 
 
 @router.post("/sources/{sid}/grant")
@@ -343,3 +343,31 @@ def jobs(user: Admin, db: DB, status: str | None = None, source_id: int | None =
         ORDER BY id DESC LIMIT 200""",
         (status, status, source_id, source_id),
     ).fetchall()
+
+
+class Audience(Strict):
+    audience_id: str = Field(pattern="^[0-9a-f]{32}$")
+    version: int = Field(ge=1, le=999999999)
+    enable: bool
+
+
+@router.post("/sources/{sid}/audience")
+def audience(sid: int, data: Audience, user: Admin, db: DB):
+    source = get_source(db, sid)
+    prefix = "zarya:" + data.audience_id + ":"
+    readers = [item for item in source["readers"] if not item.startswith(prefix)]
+    if data.enable:
+        needed = ["read", "brief"]
+        if source["origin"] != "synthetic":
+            needed += ["model", "openai"]
+        if not all(allowed(source, p) for p in needed):
+            raise HTTPException(403, "Проверьте допуск к брифам и передаче модели")
+        readers.append(prefix + str(data.version))
+    db.execute("UPDATE sources SET readers=%s WHERE id=%s", (readers, sid))
+    db.execute(
+        """UPDATE selections SET state='cancelled' WHERE %s=ANY(source_ids) AND
+        owner_name LIKE %s""",
+        (sid, "service:" + prefix + "%"),
+    )
+    audit(db, user, "audience_on" if data.enable else "audience_off", sid)
+    return {"ok": True}

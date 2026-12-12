@@ -28,6 +28,7 @@ export type Source = {
   valid_until: string | null;
   effective: Record<string, string>;
   permissions: string[];
+  readers: string[];
   paused: boolean;
   hidden: boolean;
   total: number;
@@ -266,6 +267,61 @@ function Editor({
         <div role="alert">
           {error} <button onClick={() => reload(s.id)}>Перечитать</button>
         </div>
+      )}
+      {s.permissions.includes("brief") && (
+        <details>
+          <summary>Получатели брифов Зари</summary>
+          <p>
+            Один случайный идентификатор для каждого получателя. Для открытых
+            каналов требуется допуск на передачу модели.
+          </p>
+          {s.readers
+            ?.filter((x) => x.startsWith("zarya:"))
+            .map((x) => (
+              <p key={x}>
+                {x}{" "}
+                <button
+                  type="button"
+                  onClick={() =>
+                    send("audience", {
+                      audience_id: x.split(":")[1],
+                      version: Number(x.split(":")[2]),
+                      enable: false,
+                    })
+                  }
+                >
+                  Отключить
+                </button>
+              </p>
+            ))}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = new FormData(e.currentTarget);
+              send("audience", {
+                audience_id: f.get("who"),
+                version: Number(f.get("grant")),
+                enable: true,
+              });
+            }}
+          >
+            <label>
+              ID получателя · 32 шестнадцатеричных символа
+              <input required name="who" pattern="[0-9a-f]{32}" />
+            </label>
+            <label>
+              Версия допуска
+              <input
+                required
+                name="grant"
+                type="number"
+                min={1}
+                defaultValue={1}
+              />
+            </label>
+            <button>Разрешить брифы</button>
+          </form>
+        </details>
       )}
       {!s.basis ? (
         <form

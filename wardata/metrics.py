@@ -25,6 +25,9 @@ def sample(pool):
             (SELECT sum(pg_indexes_size(relid))::bigint FROM pg_stat_user_tables) AS indexes,
             (SELECT count(*) FROM pg_stat_activity WHERE datname=current_database()) AS connections,
             (SELECT count(*) FROM pg_locks WHERE NOT granted) AS blocked,
+            (SELECT coalesce(sum((counts->>'yes')::int-(SELECT count(acknowledged) FROM received
+              WHERE selection=s.id)),0)::bigint FROM selections s WHERE owner_name LIKE 'service:%'
+              AND state IN ('ready','partial')) unconfirmed,
             (SELECT count(*) FROM jobs WHERE status='pending') AS pending,
             (SELECT count(*) FROM jobs WHERE status='running') AS running,
             coalesce((SELECT extract(epoch FROM now()-min(created_at))::float8

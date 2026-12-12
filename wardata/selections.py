@@ -83,6 +83,20 @@ def catalog(user: User, db: DB):
     ).fetchall()
 
 
+@router.get("/years")
+def years(user: User, db: DB):
+    clause, args = visible(user)
+    return [
+        r["year"]
+        for r in db.execute(
+            f"""SELECT DISTINCT extract(year FROM
+        p.published_at AT TIME ZONE 'Europe/Moscow')::int AS year FROM posts p
+        JOIN sources s ON p.source_id=s.id WHERE {clause} ORDER BY year""",
+            args,
+        )
+    ]
+
+
 @router.post("/search")
 def search(query: Query, user: User, request: Request):
     pool = request.app.state.pool
@@ -129,8 +143,14 @@ def materialize(pool, user, query, idempotency_key):
         ).fetchone()
         expanded = expansions(db, query.match)
         counts = Counter({"scope": 0, "yes": 0, "no": 0, "uncertain": 0, "error": 0, "pending": 0})
+        info["mode"] = query.mode
+        rows = candidates(db, user, query, expanded, vector, True)
+        if query.mode == "ranked":
+            result = ranked(db, user, query, vector)
+            info.update(result["coverage"])
+            rows = result["hits"]
         with db.cursor() as writer:
-            for ordinal, row in enumerate(candidates(db, user, query, expanded, vector, True), 1):
+            for ordinal, row in enumerate(rows, 1):
                 try:
                     decision, matched = evaluate(row, query, expanded)
                 except (TypeError, KeyError, ValueError):
@@ -153,7 +173,11 @@ def materialize(pool, user, query, idempotency_key):
                 )
 
         state = (
-            "partial" if info["history_gaps"] or counts["uncertain"] + counts["error"] else "ready"
+            "partial"
+            if info.get("uncertain_candidates")
+            or info["history_gaps"]
+            or counts["uncertain"] + counts["error"]
+            else "ready"
         )
         run = db.execute(
             """UPDATE selections SET state=%s,counts=%s,coverage=%s WHERE id=%s RETURNING *""",
@@ -166,14 +190,42 @@ def materialize(pool, user, query, idempotency_key):
 
 @router.get("/selections/{rid}")
 def status(rid: UUID, user: User, db: DB):
-    return metadata(check(db, user, rid))
+    run = check(db, user, rid)
+    delivery = db.execute(
+        """SELECT count(*) sent,count(acknowledged) acknowledged FROM received
+        WHERE selection=%s""",
+        (rid,),
+    ).fetchone()
+    return metadata(run) | delivery
+
+
+def excerpt(row):
+    from .retrieval import norm, strings
+
+    fields = dict(strings(row["fields"]))
+    focus = list(dict.fromkeys(match["field"] for match in row["matched"]))
+    if not focus:
+        focus = ["body"] if row["body"] else ["ocr", "description", "transcript"]
+    fragments = []
+    for field in focus:
+        value = fields.get(field, "")
+        if not value:
+            continue
+        key = next((m["value"] for m in row["matched"] if m["field"] == field), "")
+        position = norm(value).find(norm(key))
+        start = max(0, position - 80)
+        fragments.append(
+            ("" if field == "body" else f"[{field}] ") + ("…" if start else "") + value[start:]
+        )
+    text = "\n".join(fragments) or row["body"]
+    return text[:1200], len(text) > 1200 or any("…" in v[:24] for v in fragments)
 
 
 def items(db, user, run, stream="yes", after=0, ordinal=None):
     clause, args = visible(user)
     rows = db.execute(
         f"""SELECT i.ordinal,i.post_id,i.revision,i.projection projection_version,
-        i.published_at,i.removed_at,i.matched,i.decision,p.source_id,s.title AS source,s.handle,
+        i.published_at,coalesce(i.removed_at,p.removed_at) removed_at,i.matched,i.decision,p.source_id,s.title AS source,s.handle,
         s.origin,r.body,r.parts,x.fields FROM selection_items i JOIN posts p ON p.id=i.post_id
         JOIN sources s ON s.id=p.source_id JOIN revisions r ON r.id=i.revision
         JOIN projections x ON x.id=i.projection
@@ -183,10 +235,9 @@ def items(db, user, run, stream="yes", after=0, ordinal=None):
         (*args, run["id"], after, ordinal, stream, ordinal, run["page_size"] + 1),
     ).fetchall()
     for row in rows:
-        row["url"] = link(row)
+        row["url"] = None if row["removed_at"] else link(row)
         row["source_deleted"] = bool(row["removed_at"])
-        row["excerpt"] = row["body"][:1200]
-        row["truncated"] = len(row["body"]) > 1200
+        row["excerpt"], row["truncated"] = excerpt(row)
         row["processing"] = "enriched" if row["fields"].get("layers") else "basic"
         if ordinal is None:
             for k in ("fields", "parts", "body"):
@@ -215,7 +266,7 @@ def page(
     rows = items(db, user, run, stream, after)
     more = len(rows) > run["page_size"]
     rows = rows[: run["page_size"]]
-    if user.role == "service":
+    if user.role == "service" and stream == "yes":
         for row in rows:
             db.execute(
                 "INSERT INTO received(selection,ordinal) VALUES(%s,%s) ON CONFLICT DO NOTHING",
