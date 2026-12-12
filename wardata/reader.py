@@ -14,6 +14,7 @@ from telethon.sync import TelegramClient
 
 from .access import allowed, ledger
 from .archive import Part, Record, ingest
+from .catalog import Directory, public_handles
 from .rules import Import, Rule
 from .sources import launch
 
@@ -45,15 +46,7 @@ def channel(client, handle, external=None):
     if not handle:
         raise Unavailable
     entity = client.get_entity("@" + handle)
-    if (
-        not isinstance(entity, types.Channel)
-        or not entity.broadcast
-        or not entity.username
-        or entity.noforwards
-        or entity.restricted
-        or entity.username.lower() != handle.lower()
-        or (external and str(entity.id) != external)
-    ):
+    if handle.lower() not in public_handles(entity) or (external and str(entity.id) != external):
         raise Unavailable
     return entity
 
@@ -426,6 +419,7 @@ def run_reader(local, telegram=False):
         manual.unlink(missing_ok=True)
         last_seen = 0
 
+        directory = Directory(local.home, pool)
         linked = LinkedReader(local.home, pool, register_updates)
         client = None
         if telegram:
@@ -438,6 +432,8 @@ def run_reader(local, telegram=False):
                 raise_last_call_error=True,
                 receive_updates=True,
             )
+            # GetDialogs also returns users outside the public directory.
+            client.session.save_entities = False
             register_updates(client, pool)
             client.start()
         try:
@@ -452,6 +448,7 @@ def run_reader(local, telegram=False):
                 elif client.is_connected() and time.monotonic() - last_seen >= 10:
                     manual.touch()
                     last_seen = time.monotonic()
+                directory.tick(client)
                 worked = read_once(pool, client)
                 if client:
                     receive(pool, client)
@@ -462,6 +459,7 @@ def run_reader(local, telegram=False):
                 else:
                     time.sleep(0.1 if worked else 1)
         finally:
+            directory.tick(None)
             if not telegram:
                 linked.close()
             elif client:

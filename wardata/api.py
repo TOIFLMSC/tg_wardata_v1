@@ -45,7 +45,7 @@ class Login(archive.Strict):
 
 
 def create_app(local, monitor=True):
-    from . import telegram_link
+    from . import catalog, telegram_link
 
     pool = local.pool()
     sessions = {}
@@ -69,6 +69,7 @@ def create_app(local, monitor=True):
     app.state.local = local
     app.state.telegram = telegram_link.Login(local.home)
     app.include_router(telegram_link.router)
+    app.include_router(catalog.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation(request, exc):

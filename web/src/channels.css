@@ -1,0 +1,350 @@
+.channel-picker {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  width: min(1020px, 96%);
+  max-width: 96%;
+  max-height: 94%;
+  padding: 20px 24px;
+  box-shadow: 0 10px 60px #102e3033;
+  overscroll-behavior: contain;
+}
+.channel-picker:has(.channel-scroll) {
+  height: min(850px, 94%);
+}
+.channel-picker[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.channel-picker::backdrop {
+  background: #102e3070;
+}
+body:has(.channel-picker[open]) {
+  overflow: hidden;
+}
+.channel-picker > * {
+  flex: none;
+  min-width: 0;
+}
+.channel-picker button:disabled {
+  cursor: default;
+}
+.channel-picker button:disabled:not(.primary) {
+  color: var(--muted);
+  background: #eff1ea;
+  border-color: var(--line);
+}
+.picker-heading,
+.catalog-tools,
+.folder-bar,
+.catalog-summary,
+.catalog-actions,
+.folder,
+.folder-strip,
+.chosen,
+.catalog-actions fieldset,
+.catalog-actions label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.picker-heading,
+.catalog-summary,
+.catalog-actions {
+  justify-content: space-between;
+}
+.picker-heading button {
+  font-size: 26px;
+  line-height: 1;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.catalog-tools input {
+  flex: 1;
+}
+.folder-strip {
+  flex: 1;
+  overflow-x: auto;
+  min-width: 0;
+  padding: 5px;
+  scrollbar-width: thin;
+  gap: 7px;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+}
+.folder {
+  scroll-snap-align: start;
+  flex: none;
+  gap: 0;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 7px;
+}
+.folder button {
+  background: transparent;
+  border: none;
+  white-space: nowrap;
+  padding: 9px 12px;
+  min-height: 44px;
+}
+.folder button:hover,
+.folder label:hover {
+  background: var(--faint);
+}
+.folder.current {
+  background: #dcece3;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.folder button span {
+  font-size: 13px;
+  font-weight: 400;
+  margin-left: 4px;
+  color: var(--muted);
+}
+.folder label {
+  place-items: center;
+  cursor: pointer;
+  width: 44px;
+  height: 44px;
+  border-left: 1px solid var(--line);
+}
+.folder input,
+.catalog-actions input {
+  cursor: pointer;
+  width: 19px;
+  height: 19px;
+  margin: 0;
+}
+.folder-bar > button {
+  padding: 0;
+  min-width: 40px;
+  height: 44px;
+  font-size: 23px;
+}
+.channel-picker .channel-scroll {
+  flex: 1 1 43dvh;
+  min-height: 172px;
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  padding: 7px;
+  border-block: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.channel-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 130px), 1fr));
+  gap: 8px;
+}
+.channel-tile {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 5px;
+  position: relative;
+  border: 1px solid var(--line);
+  padding: 13px 7px;
+  border-radius: 7px;
+  line-height: 1.26;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+.channel-tile > span,
+.channel-tile small {
+  max-width: 100%;
+}
+.channel-tile[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #e2f0e8;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.channel-tile[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--accent);
+  color: white;
+  width: 22px;
+  line-height: 22px;
+  border-radius: 50%;
+}
+.channel-tile small,
+.chosen small {
+  font-weight: 400;
+  font-size: 13px;
+}
+.channel-tile small:first-of-type {
+  margin-top: auto;
+}
+.channel-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #d9e7e2;
+  color: #23483e;
+  font-size: 19px;
+  overflow: hidden;
+}
+.channel-avatar[data-tone="1"] {
+  background: #f4e3ce;
+  color: #764325;
+}
+.channel-avatar[data-tone="2"] {
+  background: #e2e2f0;
+  color: #434568;
+}
+.channel-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.catalog-summary button {
+  font-size: 14px;
+  background: transparent;
+  border: 0;
+  text-decoration: underline;
+  padding: 4px 8px;
+  color: var(--accent);
+}
+.chosen {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr));
+  max-height: 116px;
+  overflow-y: auto;
+  gap: 5px;
+  padding: 6px;
+  scrollbar-width: thin;
+}
+.chosen button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  padding: 5px 8px;
+  line-height: 1.22;
+}
+.chosen .channel-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+.catalog-actions {
+  flex-wrap: wrap;
+}
+.catalog-actions fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.catalog-actions legend {
+  font-weight: 600;
+  font-size: 15px;
+  padding: 0;
+}
+.catalog-actions label {
+  gap: 7px;
+  min-height: 36px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.channel-scroll > p {
+  margin-top: 22px;
+  text-align: center;
+}
+.channel-scroll > button {
+  margin: 15px auto;
+  display: block;
+}
+@media (max-width: 680px) {
+  .channel-picker {
+    padding: 12px;
+    max-height: 98%;
+    max-width: 98%;
+    width: 98%;
+  }
+  .channel-picker[open] {
+    gap: 7px;
+  }
+  .channel-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 118px), 1fr));
+  }
+  .catalog-tools {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .catalog-tools input {
+    width: 100%;
+    grid-column: 1/-1;
+  }
+  .catalog-tools button {
+    padding: 8px;
+    font-size: 15px;
+  }
+  .catalog-actions {
+    gap: 4px;
+  }
+  .catalog-actions button {
+    width: 100%;
+  }
+  .catalog-actions fieldset {
+    gap: 0 12px;
+  }
+  .chosen {
+    display: flex;
+    overflow: auto;
+    max-height: 86px;
+  }
+  .chosen button {
+    flex: none;
+    width: 175px;
+  }
+  .folder-bar {
+    gap: 5px;
+  }
+  .channel-picker .channel-scroll {
+    overscroll-behavior-y: auto;
+  }
+  .channel-tile {
+    padding: 10px 5px;
+  }
+  .channel-avatar {
+    width: 48px;
+    height: 48px;
+  }
+}
+@media (max-width: 380px) {
+  .catalog-summary {
+    gap: 4px;
+    font-size: 14px;
+  }
+  .catalog-summary button {
+    padding-inline: 3px;
+    white-space: nowrap;
+  }
+  .catalog-tools button {
+    min-height: 44px;
+  }
+}
+.channel-scroll {
+  scroll-padding: 7px;
+}
+.channel-picker .folder-strip {
+  scroll-padding-inline: 6px;
+}
