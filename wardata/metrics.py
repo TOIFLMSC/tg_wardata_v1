@@ -13,6 +13,12 @@ def sample(pool):
         "process": psutil.Process().memory_info().rss,
     }
     with pool.connection() as db:
+        from .capacity import capacity
+
+        usage = capacity(db)
+        metrics.update(usage)
+        if usage["free"] < 64_000_000:
+            return metrics
         metrics.update(
             db.execute("""SELECT pg_database_size(current_database()) AS database,
             (SELECT sum(pg_indexes_size(relid))::bigint FROM pg_stat_user_tables) AS indexes,
@@ -45,13 +51,39 @@ def series(db, hours=1):
     end = datetime.fromtimestamp(int(now.timestamp()) // (minutes * 60) * (minutes * 60), UTC)
     start = end - timedelta(hours=hours) + step
     rows = db.execute(
-        """SELECT DISTINCT ON (t) date_bin(%s,bucket,%s) AS t,metrics FROM monitor.samples
+        """SELECT DISTINCT ON (t) date_bin(%s,bucket,%s) AS t,metrics,count(*) OVER (PARTITION BY date_bin(%s,bucket,%s)) observations FROM monitor.samples
         WHERE bucket>=%s ORDER BY t,bucket DESC""",
-        (step, start, start),
+        (step, start, step, start, start),
     ).fetchall()
     by_time = {r["t"]: r["metrics"] for r in rows}
+    counts = {r["t"]: r["observations"] for r in rows}
+    for sql in [
+        """SELECT date_bin(%s,observed,%s) t,
+        count(*) FILTER(WHERE mode='live' AND outcome='new') arrivals,
+        count(*) FILTER(WHERE mode!='live' AND outcome='new') history,
+        count(*) FILTER(WHERE outcome='edited') edits,
+        count(*) FILTER(WHERE outcome='removed') removals,
+        count(*) FILTER(WHERE outcome='duplicate') duplicates,
+        count(*) FILTER(WHERE parts>1 AND outcome='new') albums,
+        count(*) FILTER(WHERE outcome NOT IN ('new','edited','removed','duplicate')) skipped
+        FROM deliveries WHERE observed>=%s GROUP BY 1""",
+        """WITH complete AS (SELECT revision,max(finished_at) stamp,
+        extract(epoch FROM max(finished_at)-min(created_at))::float8 elapsed FROM jobs
+        WHERE revision IS NOT NULL GROUP BY revision HAVING bool_and(finished_at IS NOT NULL))
+        SELECT date_bin(%s,stamp,%s) t,count(*) completed,
+        percentile_cont(.5) WITHIN GROUP(ORDER BY elapsed) p50,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY elapsed) p95 FROM complete WHERE stamp>=%s GROUP BY 1""",
+    ]:
+        for record in db.execute(sql, (step, start, start)):
+            t = record.pop("t")
+            by_time.setdefault(t, {}).update(record)
     return [
-        {"at": t, "values": by_time.get(t)}
+        {
+            "at": t,
+            "values": by_time.get(t),
+            "samples": counts.get(t, 0),
+            "expected": min(minutes, 1 + int((now - t).total_seconds() // 60)),
+        }
         for i in range(hours * 60 // minutes)
         if (t := start + i * step)
     ]

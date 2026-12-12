@@ -13,7 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import archive, metrics
 from .access import Actor, actor, admin, ledger
-from .local import ROOT
+from .local import ROOT, read_key
 
 
 async def collect(pool):
@@ -22,7 +22,7 @@ async def collect(pool):
             await asyncio.to_thread(metrics.sample, pool)
         except Exception as exc:  # noqa: BLE001 - isolate collector from API
             logging.getLogger(__name__).warning("Сборщик приостановлен (%s)", type(exc).__name__)
-        await asyncio.sleep(60)
+        await asyncio.sleep(60 - time.time() % 60)
 
 
 def connection(request: Request):
@@ -100,10 +100,15 @@ def create_app(local, monitor=True):
 
     @app.post("/v1/login")
     def login(data: Login, response: Response, db: DB):
-        if not secrets.compare_digest(
-            data.password.encode(), (local.home / data.role).read_bytes().strip()
-        ):
+        try:
+            expected = read_key(local.home / data.role)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(503, "Проверьте файл ключа") from exc
+        if not secrets.compare_digest(data.password.encode(), expected.encode()):
             raise HTTPException(401, "Неверная роль или ключ")
+        from .capacity import require_space
+
+        require_space(db, reserve=64_000_000)
         token = secrets.token_urlsafe(32)
         sessions[token] = (Actor(data.role, data.role), time.monotonic() + 3600 * 8)
         response.set_cookie("wd", token, httponly=True, samesite="strict", max_age=3600 * 8)
@@ -137,6 +142,9 @@ def create_app(local, monitor=True):
             raise HTTPException(422, "Неизвестный период")
         return metrics.series(db, hours)
 
+    from .sources import router
+
+    app.include_router(router)
     if (ROOT / "web/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "web/dist", html=True))
     return app

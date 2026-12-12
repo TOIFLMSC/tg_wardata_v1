@@ -1,9 +1,24 @@
 import { useEffect, useState } from "react";
 import { date, num, useGet } from "./api";
 
-type Point = { at: string; values: Record<string, number> | null };
+type Point = {
+  samples: number;
+  expected: number;
+  at: string;
+  values: Record<string, number> | null;
+};
 type Metric = [string, string, string, number?];
 const metrics: Metric[] = [
+  ["arrivals","Новые посты",""],
+  ["history","Из истории",""],
+  ["edits","Правки",""],
+  ["removals","Удалены у источника",""],
+  ["albums","Альбомы",""],
+  ["duplicates","Повторы",""],
+  ["skipped","Пропущены",""],
+  ["completed","Завершено",""],
+  ["p50","На пост · медиана","с"],
+  ["p95","На пост · p95","с"],
   ["cpu", "Процессор", "%"],
   ["ram", "Оперативная память", "ГБ", 1e9],
   ["capacity", "Всего памяти", "ГБ", 1e9],
@@ -142,7 +157,9 @@ export function Telemetry() {
       {data && (
         <>
           <label>
-            Начало интервала · {date(data[i].at)}
+            Начало интервала · {date(data[i].at)} · Замеров {data[i].samples} из{" "}
+            {data[i].expected}{" "}
+            {data[i].samples < data[i].expected ? " · Есть пропуски" : ""}
             <input
               type="range"
               min={0}

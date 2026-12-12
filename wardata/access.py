@@ -3,6 +3,10 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException, Request
 
+from .revocations import verify as ledger
+
+__all__ = ["Actor", "actor", "admin", "allowed", "ledger", "visible"]
+
 
 @dataclass(frozen=True)
 class Actor:
@@ -42,13 +46,3 @@ def visible(user):
     if user.role == "service":
         clause += " AND 'brief'=ANY(s.permissions)"
     return clause, args
-
-
-def ledger(local, db):
-    try:
-        lines = (local.home / "revocations").read_text("ascii").splitlines()
-        epoch = db.execute("SELECT epoch FROM settings").fetchone()["epoch"]
-        if len(lines) != epoch or any(not x.isdecimal() for x in lines):
-            raise ValueError
-    except (OSError, ValueError) as exc:
-        raise HTTPException(503, "Требуется сверка журнала отзывов") from exc

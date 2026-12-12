@@ -50,6 +50,18 @@ def test_metrics(client, pool, local):
     assert not client.get("/v1/telemetry/health").json()["fresh"]
 
 
+def test_empty_key(client, local):
+    key = local.home / "reader"
+    value = key.read_bytes()
+    try:
+        key.write_bytes(b"")
+        assert client.post("/v1/login", json={"role": "reader", "password": ""}).status_code == 503
+        with pytest.raises(ValueError):
+            local.initialize()
+    finally:
+        key.write_bytes(value)
+
+
 def test_quota(pool):
     from fastapi import HTTPException
 

@@ -1,6 +1,7 @@
 """Local installation. No system service and no shared database credentials."""
 
 import os
+import re
 import secrets
 import subprocess
 from dataclasses import dataclass
@@ -21,7 +22,14 @@ def secret(path):
         with path.open("x", encoding="ascii") as f:
             os.chmod(path, 0o600)
             f.write(secrets.token_urlsafe(36))
-    return path.read_text("ascii").strip()
+    return read_key(path)
+
+
+def read_key(path):
+    value = path.read_text("ascii").strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{48}", value):
+        raise ValueError("Повреждён локальный ключ")
+    return value
 
 
 @dataclass(frozen=True)
@@ -55,7 +63,7 @@ class Local:
             "host": "127.0.0.1",
             "port": self.port,
             "user": role,
-            "password": (self.home / role).read_text("ascii").strip(),
+            "password": read_key(self.home / role),
             "dbname": dbname,
             "connect_timeout": 4,
             "row_factory": dict_row,
@@ -138,6 +146,7 @@ class Local:
     def pool(self):
         return ConnectionPool(
             kwargs=self.options(),
+            configure=lambda db: setattr(db, "local", self),
             min_size=1,
             max_size=10,
             timeout=5,

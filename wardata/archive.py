@@ -23,18 +23,19 @@ class Part(Strict):
 
 
 class Record(Strict):
+    forwarded: bool = False
+    language: str | None = None
     key: str = Field(min_length=1, max_length=128)
     parts: list[Part] = Field(min_length=1, max_length=100)
 
 
-def ingest(db, source_id, record, mode="live"):
+def ingest(db, source_id, record, mode="live", snapshot=None):
     source = db.execute("SELECT * FROM sources WHERE id=%s FOR UPDATE", (source_id,)).fetchone()
     if not source or not allowed(source, "archive"):
         raise HTTPException(403, "Сбор запрещён")
-    room = db.execute("""SELECT quota - pg_database_size(current_database()) AS bytes
-        FROM settings FOR UPDATE""").fetchone()["bytes"]
-    if room < 256_000_000 + 8 * len(record.model_dump_json().encode()):
-        raise HTTPException(507, "Достигнут резерв базы")
+    from .capacity import require_space
+
+    require_space(db, 8 * len(record.model_dump_json().encode()))
     parts = sorted(record.parts, key=lambda x: x.id)
     data = [p.model_dump(mode="json", exclude={"edited"}) for p in parts]
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -64,7 +65,15 @@ def ingest(db, source_id, record, mode="live"):
     revision = db.execute(
         """INSERT INTO revisions(post_id,digest,body,parts,rule_version,grant_version,mode)
         VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
-        (pid, digest, body, Jsonb(data), source["version"], source["grant_version"], mode),
+        (
+            pid,
+            digest,
+            body,
+            Jsonb(data),
+            snapshot["source_version"] if snapshot else source["version"],
+            source["grant_version"],
+            mode,
+        ),
     ).fetchone()["id"]
     projection = db.execute(
         """INSERT INTO projections(revision,fields) VALUES(%s,%s) RETURNING id""",
@@ -75,7 +84,26 @@ def ingest(db, source_id, record, mode="live"):
         "UPDATE posts SET current_revision=%s,source_version=%s,published_at=%s WHERE id=%s",
         (revision, version, published, pid),
     )
-    enqueue(db, "index", f"index:{revision}", source_id, revision)
+    from .rules import Rule, stages
+
+    rule = Rule.model_validate(source["rules"])
+    initial = Rule.model_validate(snapshot["rules"]) if snapshot else rule
+    effective = stages(source, initial)
+    for name, value in stages(source, rule).items():
+        if value != "pending":
+            effective[name] = value
+    db.execute(
+        "UPDATE posts SET hidden=%s WHERE id=%s",
+        (any(x.casefold() in body.casefold() for x in initial.hide), pid),
+    )
+    enqueue(
+        db,
+        "index",
+        f"index:{revision}",
+        source_id,
+        revision,
+        {"effective": effective, "version": source["version"]},
+    )
     return pid, "edited" if post else "new"
 
 

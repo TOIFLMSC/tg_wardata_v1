@@ -1,3 +1,12 @@
+.picker-field ul {
+  margin-top: 0;
+}
+form.search button {
+  margin-top: 0;
+}
+.grid aside input {
+  min-width: 0;
+}
 .bar {
   min-height: 68px;
 }
@@ -66,6 +75,15 @@ input[type="range"] {
   padding-inline: 0;
 }
 @media (max-width: 940px) {
+  .picker-field ul {
+    margin-top: 0;
+  }
+  form.search button {
+    margin-top: 0;
+  }
+  .grid aside input {
+    min-width: 0;
+  }
   .bar {
     padding: 14px 0;
   }

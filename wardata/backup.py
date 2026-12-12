@@ -80,5 +80,9 @@ def restore(local, path):
         env=credentials(local),
     )
     local.initialize()
+    from .revocations import verify
+
+    with connect(**local.options()) as db:
+        verify(local, db, replay=True)
     with connect(**local.options()) as db:
         ledger(local, db)

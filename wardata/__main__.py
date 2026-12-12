@@ -6,7 +6,19 @@ from .local import Local
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "command", choices=["init", "start", "stop", "api", "seed", "sample", "backup", "restore"]
+        "command",
+        choices=[
+            "init",
+            "start",
+            "stop",
+            "api",
+            "seed",
+            "sample",
+            "backup",
+            "restore",
+            "reader",
+            "telegram",
+        ],
     )
     parser.add_argument("path", nargs="?")
     args = parser.parse_args()
@@ -18,6 +30,10 @@ def main():
             local.start()
         case "stop":
             local.stop()
+        case "reader" | "telegram":
+            from .reader import run_reader
+
+            run_reader(local, args.command == "telegram")
         case "api":
             import uvicorn
 

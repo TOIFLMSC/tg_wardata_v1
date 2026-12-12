@@ -51,6 +51,8 @@ function Login({ enter }: { enter: (s: Session) => void }) {
   );
 }
 
+import { Sources, ImportPage } from "./Sources";
+import { Queue } from "./Queue";
 function App() {
   const [session, set] = useState<Session | null>();
   const [page, go] = useState(location.hash.slice(1) || "archive");
@@ -67,7 +69,13 @@ function App() {
   }, []);
   const admin = session?.role === "admin";
   const pages: Record<string, string> = { archive: "Поиск" };
-  if (admin) Object.assign(pages, { telemetry: "Телеметрия" });
+  if (admin)
+    Object.assign(pages, {
+      sources: "Источники",
+      import: "Импорт",
+      queue: "Очередь",
+      telemetry: "Телеметрия",
+    });
   const current = Object.hasOwn(pages, page) ? page : "archive";
   return (
     <>
@@ -111,6 +119,9 @@ function App() {
       ) : (
         <main className="wrap">
           {current === "archive" && <Archive />}
+          {current === "sources" && <Sources />}
+          {current === "import" && <ImportPage />}
+          {current === "queue" && <Queue />}
           {current === "telemetry" && <Telemetry />}
         </main>
       )}

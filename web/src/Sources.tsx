@@ -1,0 +1,758 @@
+import { useEffect, useState } from "react";
+import { api, date, useGet } from "./api";
+type Flags = { photo: boolean; video: boolean; audio: boolean };
+type Rules = {
+  media_analysis: Flags;
+  include: string[];
+  exclude: string[];
+  hide: string[];
+  forwards: boolean;
+  enrich: boolean;
+  daily: number;
+  interval: number;
+  language: string;
+  unknown: string;
+  since: string | null;
+  through: string | null;
+  kinds: string[];
+};
+export type Source = {
+  id: number;
+  handle: string;
+  title: string;
+  version: number;
+  media_analysis: Flags;
+  rules: Rules;
+  origin: string;
+  basis: string | null;
+  permissions: string[];
+  paused: boolean;
+  hidden: boolean;
+  total: number;
+  external_id: string;
+  checked: string | null;
+};
+type Preview = {
+  id: string;
+  handle: string;
+  origin: string;
+  title: string;
+  external_id: string;
+  error?: string;
+};
+const kinds = { photo: "Фото", video: "Видео", audio: "Аудио" };
+const flags = Object.keys(kinds) as (keyof Flags)[];
+const defaults: Flags = { photo: true, video: true, audio: true };
+function Options({
+  value,
+  change,
+}: {
+  value: Flags;
+  change: (f: Flags) => void;
+}) {
+  return (
+    <fieldset className="media-settings">
+      <legend>Анализ моделями</legend>
+      {flags.map((k) => (
+        <label key={k} className="media-option">
+          <input
+            type="checkbox"
+            checked={value[k]}
+            onChange={(e) => change({ ...value, [k]: e.target.checked })}
+          />
+          {kinds[k]}
+        </label>
+      ))}
+      <small>
+        Выключение фото отключит описание и чтение надписей. SHA-256,
+        перцептивный хеш и визуальный индекс сохранятся при наличии прав. Для
+        речи в видео включите и видео, и аудио.
+      </small>
+    </fieldset>
+  );
+}
+
+export function Sources() {
+  const [v, refresh] = useState(0),
+    [id, choose] = useState(0);
+  const { data, error } = useGet<Source[]>("sources", v);
+  const [filter, search] = useState("");
+  const selected = data?.find((s) => s.id === id);
+  function reload(sid: number) {
+    choose(sid);
+    refresh((n) => n + 1);
+  }
+  const matches = data?.filter((s) =>
+    (s.title + " @" + s.handle).toLowerCase().includes(filter.toLowerCase()),
+  );
+  return (
+    <>
+      <div className="between">
+        <h1>Источники</h1>
+        <button onClick={() => choose(0)}>Добавить канал</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="grid">
+        <section className="block">
+          <label>
+            Фильтр каналов
+            <input value={filter} onChange={(e) => search(e.target.value)} />
+          </label>
+          <div>
+            {matches?.length === 0 && <p>Каналов нет</p>}
+            {matches?.map((s) => (
+              <button
+                key={s.id}
+                className="entry"
+                aria-current={s.id === id ? "true" : undefined}
+                onClick={() => choose(s.id)}
+              >
+                <b>
+                  {s.title} · {s.handle ? "@" + s.handle : "№ " + s.id}
+                </b>
+                <small>
+                  {s.origin === "synthetic" ? "Учебный · " : ""}
+                  {!s.basis
+                    ? "Нет допуска"
+                    : s.paused
+                      ? "Опрос остановлен"
+                      : "Опрос включён"}{" "}
+                  · {s.total} публикаций {s.hidden && "· Скрыт"}
+                </small>
+              </button>
+            ))}
+          </div>
+        </section>
+        <aside className="block" key={id + ":" + v}>
+          {selected ? (
+            <Editor source={selected} reload={reload} />
+          ) : (
+            <Create reload={reload} />
+          )}
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function Create({ reload }: { reload: (id: number) => void }) {
+  const [origin, mode] = useState("telegram"),
+    [handle, type] = useState(""),
+    [preview, set] = useState<Preview>(),
+    [analysis, change] = useState(defaults),
+    [error, fail] = useState("");
+  const [tick, refresh] = useState(0);
+  const waiting = !!preview && !preview.external_id && !preview.error;
+  const { data, error: issue } = useGet<Preview>(
+    waiting ? "sources/preview/" + preview?.id : "",
+    tick,
+  );
+  useEffect(() => {
+    if (!waiting) return;
+    if (data?.external_id || data?.error) {
+      set(data);
+      return;
+    }
+    const id = setTimeout(() => refresh((t) => t + 1), 2500);
+    return () => clearTimeout(id);
+  }, [waiting, data, tick]);
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        fail("");
+        try {
+          if (!preview?.external_id)
+            set(await api<Preview>("sources/preview", { handle, origin }));
+          else
+            reload(
+              (
+                await api<Source>("sources", {
+                  preview_id: preview.id,
+                  media_analysis: analysis,
+                })
+              ).id,
+            );
+        } catch (e) {
+          fail((e as Error).message);
+        }
+      }}
+    >
+      <h2>Новый канал</h2>
+      <label>
+        Тип источника
+        <select
+          value={origin}
+          onChange={(e) => {
+            mode(e.target.value);
+            set(undefined);
+          }}
+        >
+          <option value="telegram">Telegram · публичный канал</option>
+          <option value="synthetic">Учебный канал</option>
+        </select>
+      </label>
+      <label>
+        Имя или ссылка
+        <input
+          placeholder="@museum"
+          required
+          value={handle}
+          onChange={(e) => {
+            type(e.target.value);
+            set(undefined);
+          }}
+        />
+      </label>
+      {waiting && (
+        <p className="note">
+          Ожидаем проверки через локальный процесс telegram.
+        </p>
+      )}
+      {preview?.external_id && (
+        <p className="note">
+          {preview.title} · ID {preview.external_id}
+        </p>
+      )}
+      <Options value={analysis} change={change} />
+      {origin === "telegram" && (
+        <small>
+          Сбор останется выключенным до регистрации основания и разрешённых
+          операций.
+        </small>
+      )}
+      {(error || preview?.error || issue) && (
+        <p role="alert">{error || preview?.error || issue}</p>
+      )}
+      <button disabled={waiting && !issue} className="primary">
+        {preview?.external_id ? "Создать источник" : "Проверить канал"}
+      </button>
+    </form>
+  );
+}
+
+function Editor({
+  source: s,
+  reload,
+}: {
+  source: Source;
+  reload: (id: number) => void;
+}) {
+  const [r, set] = useState(s.rules),
+    [error, fail] = useState(""),
+    [text, type] = useState(""),
+    [example, result] = useState("");
+  const root = "sources/" + s.id + "/";
+  async function send(path: string, body: unknown, options?: RequestInit) {
+    fail("");
+    try {
+      await api(root + path, body, options);
+      reload(s.id);
+    } catch (e) {
+      fail((e as Error).message);
+    }
+  }
+  const action = (action: string) => send("actions", { action });
+  return (
+    <>
+      <h2>{s.title}</h2>
+      <small>
+        ID {s.external_id} · Правила № {s.version} ·{" "}
+        {s.checked ? "Проверен " + date(s.checked) : "Ещё не опрашивался"}
+      </small>
+      {error && (
+        <div role="alert">
+          {error} <button onClick={() => reload(s.id)}>Перечитать</button>
+        </div>
+      )}
+      {!s.basis ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const f = new FormData(e.currentTarget);
+            send("grant", {
+              basis: f.get("basis"),
+              withdrawal: f.get("withdrawal"),
+              valid_until: new Date(String(f.get("valid"))).toISOString(),
+              permissions: f.getAll("permissions"),
+              readers: f.getAll("readers"),
+            });
+          }}
+        >
+          <h3>Допуск к сбору</h3>
+          <label>
+            Основание и область согласия
+            <input name="basis" minLength={8} required />
+          </label>
+          <label>
+            Как отозвать согласие
+            <input name="withdrawal" required minLength={3} />
+          </label>
+          <label>
+            Действует до, местное время
+            <input type="datetime-local" name="valid" required />
+          </label>
+          {Object.entries({
+            archive: "Архивирование",
+            read: "Просмотр",
+            media: "Копирование файлов",
+            model: "Модельный анализ",
+            embedding: "Векторный индекс",
+            brief: "Бриф Зари",
+            openai: "Передача в OpenAI",
+          }).map(([k, v]) => (
+            <label key={k} className="check">
+              <input
+                type="checkbox"
+                name="permissions"
+                value={k}
+                required={k === "archive"}
+              />
+              {v}
+            </label>
+          ))}
+          <label className="check">
+            <input type="checkbox" name="readers" value="reader" />
+            Доступ читателя
+          </label>
+          <button>Зарегистрировать допуск</button>
+        </form>
+      ) : (
+        <div className="row">
+          <button onClick={() => action(s.paused ? "resume" : "pause")}>
+            {s.paused ? "Включить опрос" : "Остановить опрос"}
+          </button>
+          <button onClick={() => action(s.hidden ? "show" : "hide")}>
+            {s.hidden ? "Показать читателям" : "Скрыть от читателей"}
+          </button>
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          send("rules", r, {
+            method: "PUT",
+            headers: { "If-Match": '"' + s.version + '"' },
+          });
+        }}
+      >
+        <Options
+          value={r.media_analysis}
+          change={(media_analysis) => set({ ...r, media_analysis })}
+        />
+        <div className="formgrid">
+          {(["daily", "interval"] as const).map((k) => (
+            <label key={k}>
+              {k === "daily" ? "Постов в сутки" : "Опрос, секунд"}
+              <input
+                type="number"
+                value={r[k]}
+                min={k === "daily" ? 1 : 30}
+                required
+                onChange={(e) => set({ ...r, [k]: +e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
+        {(["include", "exclude", "hide"] as const).map((k) => (
+          <label key={k}>
+            {
+              {
+                include: "Принять с фразой",
+                exclude: "Исключить из сбора",
+                hide: "Скрыть в выдаче читателя",
+              }[k]
+            }{" "}
+            · через запятую
+            <input
+              defaultValue={r[k].join(", ")}
+              onChange={(e) =>
+                set({
+                  ...r,
+                  [k]: e.target.value
+                    .split(",")
+                    .map((x) => x.trim())
+                    .filter(Boolean),
+                })
+              }
+            />
+          </label>
+        ))}
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={r.forwards}
+            onChange={(e) => set({ ...r, forwards: e.target.checked })}
+          />
+          Принимать пересылки
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={r.enrich}
+            onChange={(e) => set({ ...r, enrich: e.target.checked })}
+          />
+          Обогащать новые записи
+        </label>
+        <details>
+          <summary>Язык, даты и типы</summary>
+          <label>
+            Язык
+            <select
+              value={r.language}
+              onChange={(e) => set({ ...r, language: e.target.value })}
+            >
+              <option value="all">Любой</option>
+              <option value="ru">Русский</option>
+              <option value="en">Английский</option>
+            </select>
+          </label>
+          <label>
+            Неизвестный язык
+            <select
+              value={r.unknown}
+              onChange={(e) => set({ ...r, unknown: e.target.value })}
+            >
+              <option value="accept">Принять</option>
+              <option value="review">Отметить пропуск для разбора</option>
+              <option value="exclude">Исключить</option>
+            </select>
+          </label>
+          {(["since", "through"] as const).map((k) => (
+            <label key={k}>
+              {k === "since" ? "От" : "До включительно"}
+              <input
+                type="date"
+                value={r[k] || ""}
+                onChange={(e) => set({ ...r, [k]: e.target.value || null })}
+              />
+            </label>
+          ))}
+          <p>Если ничего не выбрано, принимаем все типы.</p>
+          {Object.entries({ ...kinds, text: "Текст", file: "Документ" }).map(
+            ([k, v]) => (
+              <label className="check" key={k}>
+                <input
+                  type="checkbox"
+                  checked={r.kinds.includes(k)}
+                  onChange={(e) =>
+                    set({
+                      ...r,
+                      kinds: e.target.checked
+                        ? [...r.kinds, k]
+                        : r.kinds.filter((x) => x !== k),
+                    })
+                  }
+                />
+                {v}
+              </label>
+            ),
+          )}
+        </details>
+        <label>
+          Тестовая публикация
+          <input value={text} onChange={(e) => type(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          onClick={() =>
+            api<{ decision: string }>("rules/test", {
+              rule: r,
+              record: {
+                key: "test",
+                parts: [{ id: 1, text, date: new Date().toISOString() }],
+              },
+            }).then(
+              (x) =>
+                result(
+                  x.decision === "accept"
+                    ? "Пройдёт"
+                    : x.decision === "review"
+                      ? "Требует разбора"
+                      : "Исключена",
+                ),
+              (err) => fail(err.message),
+            )
+          }
+        >
+          Проверить правило
+        </button>{" "}
+        {example}
+        <p>
+          <button className="primary">Сохранить правила</button>
+        </p>
+      </form>
+      <details>
+        <summary className="warn">Отозвать права и удалить записи</summary>
+        <p>
+          Будут удалены публикации ({s.total}), редакции, вложения и задания.
+          Для подтверждения введите {s.id}/{s.total}
+        </p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send("actions", {
+              action: "revoke",
+              confirm: new FormData(e.currentTarget).get("confirm"),
+            });
+          }}
+        >
+          <input aria-label="Подтверждение удаления" name="confirm" required />
+          <button>Отозвать и удалить</button>
+        </form>
+      </details>
+    </>
+  );
+}
+
+export function Picker({
+  sources,
+  onChange,
+}: {
+  sources: Source[];
+  onChange: (s?: Source) => void;
+}) {
+  const [saved, save] = useState<Source>(),
+    [open, toggle] = useState(false),
+    [query, type] = useState(""),
+    [index, move] = useState(0);
+  const matches = sources
+    .filter((s) =>
+      (s.title + " @" + s.handle + " " + s.id)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    )
+    .slice(0, 100);
+  function choose(s?: Source) {
+    save(s);
+    type(s ? s.title + " · " + (s.handle ? "@" + s.handle : "№ " + s.id) : "");
+    toggle(false);
+    onChange(s);
+  }
+  useEffect(() => {
+    if (open)
+      document
+        .getElementById("choice-" + index)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [index, open]);
+  return (
+    <div className="picker-field">
+      <label>
+        Канал
+        <input
+          role="combobox"
+          aria-controls="channels"
+          aria-expanded={open}
+          aria-autocomplete="list"
+          aria-activedescendant={
+            open && matches[index] ? "choice-" + index : undefined
+          }
+          placeholder="Название или @username"
+          value={query}
+          onFocus={(e) => e.target.select()}
+          onClick={() => {
+            if (!query) toggle(true);
+          }}
+          onChange={(e) => {
+            type(e.target.value);
+            move(0);
+            toggle(true);
+            onChange(undefined);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              choose(saved);
+            }
+            if (e.key === "Enter" && open) {
+              e.preventDefault();
+              if (matches[index]) choose(matches[index]);
+            }
+            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+              e.preventDefault();
+              toggle(true);
+              move((i) =>
+                Math.max(
+                  0,
+                  Math.min(
+                    matches.length - 1,
+                    i + (e.key === "ArrowDown" ? 1 : -1),
+                  ),
+                ),
+              );
+            }
+          }}
+        />
+      </label>
+      {open && (
+        <ul id="channels" role="listbox">
+          {!matches.length && <li role="status">Ничего не найдено</li>}
+          {matches.map((s, i) => (
+            <li
+              key={s.id}
+              id={"choice-" + i}
+              role="option"
+              aria-selected={i === index}
+              onClick={() => choose(s)}
+            >
+              {s.title}
+              <small>
+                {s.handle ? "@" + s.handle : ""} · ID {s.id}
+              </small>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+export function ImportPage() {
+  const { data, error } = useGet<Source[]>("sources");
+  const [source, select] = useState<Source>(),
+    [mode, change] = useState("latest"),
+    [count, set] = useState(100),
+    [start, from] = useState(""),
+    [end, until] = useState(""),
+    [issue, fail] = useState(""),
+    [busy, wait] = useState(false);
+  const [token, rekey] = useState(() => crypto.randomUUID());
+  useEffect(
+    () => rekey(crypto.randomUUID()),
+    [source, mode, start, end, count],
+  );
+  return (
+    <>
+      <h1>Разовый импорт</h1>
+      <div className="grid">
+        <form
+          className="block"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!source || busy) return;
+            wait(true);
+            fail("");
+            try {
+              await api(
+                "imports",
+                {
+                  source_id: source.id,
+                  version: source.version,
+                  mode,
+                  count: mode === "latest" ? count : 100,
+                  start: mode === "dates" ? start : null,
+                  end: mode === "dates" ? end : null,
+                },
+                { headers: { "Idempotency-Key": token } },
+              );
+              location.hash = "queue";
+            } catch (e) {
+              fail((e as Error).message);
+            } finally {
+              wait(false);
+            }
+          }}
+        >
+          <Picker sources={data || []} onChange={select} />
+          {data && !data.length && <a href="#sources">Добавить канал</a>}
+          <label>
+            Какие публикации читать
+            <select value={mode} onChange={(e) => change(e.target.value)}>
+              <option value="latest">Последние по количеству</option>
+              <option value="dates">За период</option>
+            </select>
+          </label>
+          {mode === "latest" ? (
+            <label>
+              Число публикаций
+              <input
+                required
+                type="number"
+                min={1}
+                max={1000000}
+                value={count}
+                onChange={(e) => set(+e.target.value)}
+              />
+            </label>
+          ) : (
+            <div className="formgrid">
+              <label>
+                С
+                <input
+                  type="date"
+                  required
+                  value={start}
+                  onChange={(e) => from(e.target.value)}
+                />
+              </label>
+              <label>
+                По включительно
+                <input
+                  type="date"
+                  required
+                  min={start}
+                  value={end}
+                  onChange={(e) => until(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
+          <small>
+            Время Москвы. Альбом считается одной публикацией. Уже сохранённые
+            записи учитываются один раз.
+          </small>
+          {(error || issue) && <p role="alert">{error || issue}</p>}
+          <button
+            className="primary"
+            disabled={!source?.permissions.includes("archive") || busy}
+          >
+            Запустить импорт
+          </button>
+        </form>
+        <aside className="block">
+          <h2>Перед запуском</h2>
+          {source ? (
+            <>
+              <p className="note">
+                {source.title} · ID {source.id} ·{" "}
+                {mode === "latest" ? "Последние " + count : start + " — " + end}{" "}
+                · МСК
+              </p>
+              <p>
+                Правила № {source.version} · до {source.rules.daily} в сутки
+              </p>
+              <p>
+                {flags
+                  .map(
+                    (k) =>
+                      kinds[k] +
+                      (source.media_analysis[k] ? " включено" : " выключено"),
+                  )
+                  .join(" · ")}
+              </p>
+              <p>
+                {source.permissions.includes("media")
+                  ? "Все разрешённые вложения"
+                  : "Без сохранения вложений"}{" "}
+                · общий лимит WarData
+              </p>
+              <p>
+                Включить фразы · {source.rules.include.join(", ") || "любые"}
+                <br />
+                Исключить · {source.rules.exclude.join(", ") || "нет"}
+              </p>
+              {!source.permissions.includes("archive") && (
+                <strong>Нет допуска к архивированию</strong>
+              )}
+            </>
+          ) : (
+            <p className="note">Найдите канал и подтвердите выбор из списка.</p>
+          )}
+          <p>
+            История не меняет расписание новых постов. Повторы не создают копий.
+          </p>
+        </aside>
+      </div>
+    </>
+  );
+}
