@@ -43,6 +43,7 @@ flowchart LR
 | search_document, segment, embedding | revision, projection_version, field, language, text, tsv, vector_space, dim, vector | GIN tsvector, раздельные поля оригинала, OCR, речи и извлечений. Пространства разной размерности физически разделены. Индекс сегмент→публикация |
 | job, attempt, usage | kind, input, idempotency_key, priority, available_at, lease_until, fence, cost | Уникальность ключа задания. Частичный индекс готовых по очереди и времени. Независимые попытки и лимиты |
 | selection, selection_item | owner, request_hash, scope_version, expires, ordinal, post_revision, projection_version, decision, reason | PK(run, ordinal), UNIQUE(run, post). Только ссылки на зафиксированные данные. Снимок удерживает версии до истечения или отзыва |
+| metric_sample, metric_rollup, monitor_checkpoint | metric, bucket, dimensions, unit, value, capacity, sample_count, histogram_version, quality | [Телеметрия](telemetry.md). Уникальность по метрике, окну, версии и набору измерений. Отдельная схема с ограничением срока хранения. Асинхронно из переходов, attempt, usage и замеров ресурсов |
 | audit | actor, action, object_id, time, result | Отдельный доступ, без тела поста, текста диалога, ключей и сессии |
 
 ## Приём и восстановление

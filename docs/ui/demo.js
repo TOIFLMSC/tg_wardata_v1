@@ -226,7 +226,7 @@ function render(){
  selected=[0,1,2].includes(Number(params.get("s")))?Number(params.get("s")):0
  main.oninput=null
  main.className="wrap"
- const view=new Map([["storage",storage],["sources",sources],["jobs",jobs],["search",archive],["import",imports],["add",add],["similar",similar]]).get(page)||archive
+ const view=new Map([["telemetry",telemetry],["storage",storage],["sources",sources],["jobs",jobs],["search",archive],["import",imports],["add",add],["similar",similar]]).get(page)||archive
  const tab=view===archive||view===similar?"search":view===add?"sources":page
  document.querySelectorAll("nav a").forEach(a=>{if(a.hash==="#"+tab)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")})
  view(params)
