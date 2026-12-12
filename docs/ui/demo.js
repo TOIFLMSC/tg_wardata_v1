@@ -115,27 +115,135 @@ ${choice("access","Основание для сбора",["Не проверен
 ${link("sources","Вернуться к источникам")}</div><aside class="block"><h2>Проверка доступа</h2><p>В макете используются вымышленные каналы. Подключение сессии и запросы к Telegram отключены.</p></aside></div>`
 $("access").onchange=()=> $("status").textContent=$("access").selectedIndex?"Пример допускает локальный просмотр, разметку и выдачу Заре. Канал не добавлен.":"Сбор недоступен. Требуется проверка прав."
 }
-let sampleJob=""
+const channelHandles=["@demo_afisha","@demo_north","@demo_museum"]
+function channelPicker(onChange){
+ const input=$("chan"), list=$("channel-options"), toggle=$("channel-toggle")
+ const handles=channelHandles
+ const entries=channels.map((name,id)=>({name,id,handle:handles[id]}))
+ let saved=entries[selected], pending=false, matches=[], cursor=-1
+ const normalize=text=>text.trim().toLowerCase().replaceAll("ё","е")
+ function close(){
+   list.hidden=true
+   input.setAttribute("aria-expanded","false")
+   input.removeAttribute("aria-activedescendant")
+   cursor=-1
+ }
+ function commit(entry){
+   saved=entry
+   pending=false
+   input.value=entry.name
+   input.dataset.channelId=String(entry.id)
+   input.setCustomValidity("")
+   $("channel-status").textContent=entry.handle
+   close()
+   onChange()
+ }
+ function highlight(index){
+   cursor=index
+   for(const option of list.children)option.setAttribute("aria-selected","false")
+   const option=list.children[cursor]
+   if(!option){input.removeAttribute("aria-activedescendant");return}
+   option.setAttribute("aria-selected","true")
+   input.setAttribute("aria-activedescendant",option.id)
+   option.scrollIntoView({block:"nearest"})
+ }
+ function open(){
+   const query=pending?normalize(input.value):""
+   matches=entries.filter(item=>normalize(item.name).includes(query)||item.handle.includes(query))
+   list.replaceChildren()
+   for(const entry of matches){
+     const option=document.createElement("li")
+     option.id="source-"+entry.id
+     option.setAttribute("role","option")
+     const handle=document.createElement("small")
+     handle.textContent=entry.handle
+     option.append(entry.name,handle)
+     option.onmousedown=e=>e.preventDefault()
+     option.onclick=()=>{input.focus();commit(entry);input.select()}
+     list.append(option)
+   }
+   $("channel-status").textContent=matches.length?"Найдено каналов · "+matches.length:"Ничего не найдено. Измените запрос."
+   if(!matches.length){close();return}
+   list.hidden=false
+   input.setAttribute("aria-expanded","true")
+   highlight(pending?0:matches.indexOf(saved))
+ }
+ input.oninput=()=>{
+   pending=true
+   delete input.dataset.channelId
+   input.setCustomValidity("Выберите канал из списка")
+   open()
+ }
+ input.onfocus=()=>{if(!pending)input.select()}
+ input.onclick=()=>{if(!pending)input.select();open()}
+ function dismiss(){
+   close()
+   if(!pending)$("channel-status").textContent=saved.handle
+   else if(matches.length)$("channel-status").textContent="Выберите канал из списка."
+ }
+ input.onblur=dismiss
+ toggle.onmousedown=e=>e.preventDefault()
+ toggle.onclick=()=>{
+   input.focus()
+   if(list.hidden)open()
+   else dismiss()
+ }
+ input.onkeydown=e=>{
+   if(e.isComposing)return
+   if(e.key==="Escape"){
+     e.preventDefault()
+     commit(saved)
+     input.select()
+   }else if(e.key==="ArrowDown"||e.key==="ArrowUp"){
+     e.preventDefault()
+     if(list.hidden)open()
+     else highlight((cursor+(e.key==="ArrowDown"?1:-1)+matches.length)%matches.length)
+   }else if(e.key==="Enter"&&(!list.hidden||pending)){
+     e.preventDefault()
+     if(cursor>=0){commit(matches[cursor]);input.select()}
+     else open()
+   }
+ }
+ commit(saved)
+}
+let sampleJob=null
+function jobText({id,scope}){
+ return channels[id]+" · "+scope+" · МСК · "+channelHandles[id]
+}
 function imports(){
 main.innerHTML=`<h1>Разовый импорт</h1><div class="grid">
-<form class="block" id="load">${choice("chan","Канал",channels)}
+<form class="block" id="load"><div class="picker">
+<label for="chan">Канал</label>
+<div class="picker-field">
+<input id="chan" role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="channel-options" aria-describedby="channel-hint" placeholder="Название или @username" required>
+<button id="channel-toggle" type="button" aria-label="Список каналов" tabindex="-1">⌄</button>
+<ul id="channel-options" role="listbox" aria-label="Каналы" hidden></ul></div>
+<div class="between"><small id="channel-hint">Поиск по названию или @username</small><small id="channel-status" role="status"></small></div></div>
 ${choice("kind","Какие публикации читать",["Последние по количеству","За период"])}
 <div id="amount"><label>Число публикаций<input id="count" type="number" min="1" value="100" required></label></div>
 <div class="formgrid" id="dates" hidden><label>С<input type="date" id="from" value="2025-01-01" required></label><label>По включительно<input type="date" id="to" value="2025-01-31" required></label></div>
 <p class="meta">Время Москвы. Альбом считается одной публикацией. Уже сохранённые записи учитываются один раз.</p>
 <button class="primary">Показать в демо-очереди</button></form>
 <aside class="block"><h2>Перед запуском</h2><p class="note" id="review"></p><p>Все вложения · Сжатие после проверки качества. Действует общий лимит WarData.</p><p>История не меняет расписание новых постов. Повторы не создают копий.</p><small>Это пример. Ничего не будет загружено.</small></aside></div>`
-$("chan").selectedIndex=selected
+function job(){
+ const id=$("chan").dataset.channelId
+ if(id===undefined)return null
+ const date=k=>$(k).value.split("-").reverse().join(".")
+ const scope=$("kind").selectedIndex===1?date("from")+" — "+date("to"):"Последние "+$("count").value
+ return {id:Number(id),scope}
+}
+channelPicker(review)
 function review(){
  const period=$("kind").selectedIndex===1
  $("dates").hidden=!period;$("amount").hidden=period;$("count").disabled=period
  $("to").disabled=$("from").disabled=!period
  $("to").min=$("from").value
- const date=k=>$(k).value.split("-").reverse().join(".")
- $("review").textContent=$("chan").value+" · "+(period?date("from")+" — "+date("to"):"Последние "+$("count").value)+" · МСК"
+ const entry=job()
+ $("load").querySelector(".primary").disabled=!entry
+ $("review").textContent=entry?jobText(entry):"Выберите канал из списка."
 }
 $("load").oninput=review
-$("load").onsubmit=e=>{e.preventDefault();sampleJob=$("review").textContent;location.hash="jobs"}
+$("load").onsubmit=e=>{e.preventDefault();sampleJob=job();location.hash="jobs"}
 review()
 }
 function jobs(){
@@ -145,7 +253,7 @@ ${sampleJob?'<div class="item"><div id="sample"></div><div>Пример зада
 <div class="item"><div><b>Северный архив</b><small>Январь 2025 · История</small></div><div><b id="stage">На паузе</b><small>Прочитано 72 · Новых 54 · Повторных 18</small></div><button id="pause">Продолжить</button></div>
 <div class="item"><div><b>Музей у моря</b><small>Видео · Распознавание речи</small></div><div><b class="warn" id="error">Модель недоступна</b><small>Подпись сохранена и доступна в поиске</small></div><button id="retry">Повторить этап</button></div>
 <div class="item"><div><b>Городская афиша</b><small>Текст · Разметка</small></div><div>Завершено<small>2 из 2 обработано</small></div>${link("search?source=1&day=0&q=","К записям")}</div></section>`
-if(sampleJob){$("sample").textContent=sampleJob;$("remove").onclick=()=>{sampleJob="";jobs()}}
+if(sampleJob){$("sample").textContent=jobText(sampleJob);$("remove").onclick=()=>{sampleJob=null;jobs()}}
 $("pause").onclick=()=>{let p=$("pause").textContent==="Продолжить";$("stage").textContent=p?"В очереди · Демо":"На паузе";$("pause").textContent=p?"Приостановить":"Продолжить"}
 $("retry").onclick=()=>{$("error").textContent="Повтор в очереди · Демо";$("retry").hidden=true}
 }
