@@ -1,0 +1,136 @@
+import hashlib
+import json
+from datetime import UTC, datetime
+
+from fastapi import HTTPException
+from psycopg.types.json import Jsonb
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+from .access import allowed, visible
+from .queue import enqueue
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Part(Strict):
+    id: int = Field(gt=0)
+    text: str = Field(default="", max_length=65536)
+    date: AwareDatetime
+    edited: AwareDatetime | None = None
+    media: dict | None = None
+
+
+class Record(Strict):
+    key: str = Field(min_length=1, max_length=128)
+    parts: list[Part] = Field(min_length=1, max_length=100)
+
+
+def ingest(db, source_id, record, mode="live"):
+    source = db.execute("SELECT * FROM sources WHERE id=%s FOR UPDATE", (source_id,)).fetchone()
+    if not source or not allowed(source, "archive"):
+        raise HTTPException(403, "Сбор запрещён")
+    room = db.execute("""SELECT quota - pg_database_size(current_database()) AS bytes
+        FROM settings FOR UPDATE""").fetchone()["bytes"]
+    if room < 256_000_000 + 8 * len(record.model_dump_json().encode()):
+        raise HTTPException(507, "Достигнут резерв базы")
+    parts = sorted(record.parts, key=lambda x: x.id)
+    data = [p.model_dump(mode="json", exclude={"edited"}) for p in parts]
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    published = min(p.date for p in parts)
+    version = max(p.edited or p.date for p in parts)
+    post = db.execute(
+        """SELECT p.*,r.digest FROM posts p JOIN revisions r
+       ON r.id=p.current_revision WHERE source_id=%s AND external_key=%s FOR UPDATE OF p""",
+        (source_id, record.key),
+    ).fetchone()
+    if post:
+        pid = post["id"]
+        if version < post["source_version"] or post["removed_at"]:
+            return pid, "stale"
+        if digest == post["digest"]:
+            db.execute("UPDATE posts SET source_version=%s WHERE id=%s", (version, pid))
+            return pid, "duplicate"
+        if version == post["source_version"]:
+            return pid, "conflict"
+    else:
+        pid = db.execute(
+            """INSERT INTO posts(source_id,external_key,published_at,source_version)
+            VALUES(%s,%s,%s,%s) RETURNING id""",
+            (source_id, record.key, published, version),
+        ).fetchone()["id"]
+    body = "\n".join(p.text for p in parts if p.text)
+    revision = db.execute(
+        """INSERT INTO revisions(post_id,digest,body,parts,rule_version,grant_version,mode)
+        VALUES(%s,%s,%s,%s,%s,%s,%s) RETURNING id""",
+        (pid, digest, body, Jsonb(data), source["version"], source["grant_version"], mode),
+    ).fetchone()["id"]
+    projection = db.execute(
+        """INSERT INTO projections(revision,fields) VALUES(%s,%s) RETURNING id""",
+        (revision, Jsonb({"body": body})),
+    ).fetchone()["id"]
+    db.execute("UPDATE revisions SET projection=%s WHERE id=%s", (projection, revision))
+    db.execute(
+        "UPDATE posts SET current_revision=%s,source_version=%s,published_at=%s WHERE id=%s",
+        (revision, version, published, pid),
+    )
+    enqueue(db, "index", f"index:{revision}", source_id, revision)
+    return pid, "edited" if post else "new"
+
+
+def seed(db):
+    sid = db.execute("""INSERT INTO sources(origin,external_id,title,permissions,readers,basis,paused)
+        VALUES('synthetic','museum','Городская афиша',
+        '{read,archive,media,model,embedding,brief}','{reader}','Учебная запись',false)
+        ON CONFLICT(origin,external_id) DO UPDATE SET external_id=excluded.external_id RETURNING id""").fetchone()[
+        "id"
+    ]
+    return ingest(
+        db,
+        sid,
+        Record(
+            key="1",
+            parts=[
+                Part(
+                    id=1,
+                    date=datetime(2025, 5, 24, 7, tzinfo=UTC),
+                    text="23 мая 2025 года Анна Орлова открыла выставку „Север“ в музее.",
+                )
+            ],
+        ),
+    )
+
+
+COLUMNS = """p.id,p.source_id,p.published_at,p.removed_at,p.external_key,s.title,s.handle,s.origin,
+       r.id revision,r.projection,r.body,r.created_at,r.parts,x.fields"""
+JOIN = """ FROM posts p JOIN sources s ON s.id=p.source_id JOIN revisions r ON r.post_id=p.id
+        JOIN projections x ON x.id=r.projection """
+
+
+def detail(db, user, pid, revision=None):
+    clause, args = visible(user)
+    post = db.execute(
+        f"""SELECT {COLUMNS} {JOIN} WHERE {clause} AND p.id=%s
+        AND r.id=coalesce(%s,p.current_revision)""",
+        (*args, pid, revision),
+    ).fetchone()
+    if not post:
+        raise HTTPException(404, "Публикация недоступна")
+    return post
+
+
+class Query(Strict):
+    text: str = Field(default="", max_length=1024)
+    limit: int = Field(default=30, ge=1, le=100)
+
+
+def search(db, user, query):
+    clause, args = visible(user)
+    hits = db.execute(
+        f"""SELECT {COLUMNS} {JOIN} WHERE {clause} AND r.id=p.current_revision
+        AND strpos(lower(r.body collate pg_unicode_fast),lower(%s collate pg_unicode_fast))>0
+        ORDER BY p.published_at DESC,p.id DESC LIMIT %s""",
+        (*args, query.text, query.limit),
+    ).fetchall()
+    return {"ranked": True, "hits": hits, "degraded": [], "coverage": {"mode": "ranked"}}

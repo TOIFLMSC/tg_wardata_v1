@@ -1,0 +1,72 @@
+.bar {
+  min-height: 68px;
+}
+.logout {
+  color: white;
+  background: transparent;
+  margin-left: auto;
+}
+.logout:hover {
+  color: var(--ink);
+}
+.login {
+  max-width: min(92%, 460px);
+  margin: 7vh auto;
+}
+.login h1 {
+  padding-bottom: 22px;
+  border-bottom: 2px solid;
+  margin-bottom: 22px;
+}
+[role="alert"] {
+  color: var(--rust);
+}
+.search > * + * {
+  margin: 0;
+}
+button.entry {
+  background: transparent;
+  text-align: left;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-weight: 400;
+}
+button.entry:hover {
+  background: #e2eee4;
+}
+.copy {
+  white-space: pre-wrap;
+}
+.plots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px 30px;
+}
+.plots figure {
+  padding: 10px 0;
+  margin: 0;
+}
+.plots figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.plots figcaption strong {
+  font:
+    24px Georgia,
+    serif;
+}
+.plots .chart {
+  margin: 0;
+  cursor: crosshair;
+}
+input[type="range"] {
+  padding-inline: 0;
+}
+@media (max-width: 940px) {
+  .bar {
+    padding: 14px 0;
+  }
+}
