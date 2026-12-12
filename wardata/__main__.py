@@ -20,6 +20,9 @@ def main():
             "telegram",
             "encoder",
             "worker",
+            "serve",
+            "shutdown",
+            "doctor",
         ],
     )
     parser.add_argument("path", nargs="?")
@@ -44,18 +47,12 @@ def main():
             from .worker import run
 
             run(local)
-        case "api":
-            import uvicorn
+        case "api" | "serve" | "shutdown" | "doctor":
+            from .runtime import api, doctor, managed, shutdown
 
-            from .api import create_app
-
-            uvicorn.run(
-                create_app(local),
-                host="127.0.0.1",
-                port=8741,
-                access_log=False,
-                proxy_headers=False,
-            )
+            if args.command == "doctor":
+                raise SystemExit(0 if doctor(local) else 1)
+            {"api": api, "serve": managed, "shutdown": shutdown}[args.command](local)
         case "seed":
             from .archive import seed
 

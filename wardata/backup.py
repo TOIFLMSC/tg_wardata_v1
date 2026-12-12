@@ -57,6 +57,10 @@ def backup(local, path):
                 raise ValueError("Повреждён файл архива")
             manifest[relative] = blob["sha"]
         (path / "manifest.json").write_text(json.dumps(manifest), encoding="ascii")
+        db.execute(
+            "INSERT INTO monitor.copies(files,bytes) VALUES(%s,%s)",
+            (len(manifest), sum((path / name).stat().st_size for name in manifest)),
+        )
 
 
 def restore(local, path):
@@ -100,6 +104,7 @@ def restore(local, path):
         db.execute("""UPDATE sources SET readers=ARRAY(
             SELECT name FROM unnest(readers) name WHERE name NOT LIKE 'zarya:%')""")
         db.execute("DELETE FROM selections WHERE owner_name LIKE 'service:%'")
+        db.execute("DELETE FROM monitor.copies")
         from .media import blob_path
 
         for blob in db.execute("SELECT source_id,sha FROM blobs WHERE state='present'"):

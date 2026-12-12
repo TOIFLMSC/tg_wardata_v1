@@ -80,7 +80,8 @@ function App() {
       models: "Модели",
       telemetry: "Телеметрия",
     });
-  const current = Object.hasOwn(pages, page) ? page : "archive";
+  const [section, source] = page.split("/");
+  const current = Object.hasOwn(pages, section) ? section : "archive";
   return (
     <>
       <header>
@@ -125,7 +126,9 @@ function App() {
           {current === "archive" && <Archive admin={admin} />}
           {current === "sources" && <Sources />}
           {current === "import" && <ImportPage />}
-          {current === "queue" && <Queue />}
+          {current === "queue" && (
+            <Queue source={Number(source) || undefined} />
+          )}
           {current === "storage" && <Storage />}
           {current === "models" && <Models />}
           {current === "telemetry" && <Telemetry />}

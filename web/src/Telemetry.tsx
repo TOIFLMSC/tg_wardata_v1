@@ -43,6 +43,14 @@ const metrics: Metric[] = [
   ["pending", "В очереди", ""],
   ["running", "В работе", ""],
   ["age", "Возраст очереди", "с"],
+  ["read_bytes_rate", "Чтение дисков ПК", "МБ/с", 1e6],
+  ["write_bytes_rate", "Запись на диски ПК", "МБ/с", 1e6],
+  ["files", "Медиа", "ГБ", 1e9],
+  ["pinned", "Закреплено", ""],
+  ["evicted", "Осталось превью", ""],
+  ["failed", "Ошибки заданий", ""],
+  ["blocked_jobs", "Заблокировано", ""],
+  ["retries", "Повторы за час", ""],
   ["queries", "Запросы", ""],
   ["empty_results", "Пустые выдачи", ""],
   ["partial", "Неполный охват", ""],
@@ -54,6 +62,7 @@ const metrics: Metric[] = [
   ["selections", "Выборки", ""],
   ["pages", "Страницы", ""],
   ["page_ms", "Страница · p95", "мс"],
+  ["confirmed", "Подтверждено за час", ""],
   ["unconfirmed", "Ожидают подтверждения", ""],
 ];
 function Plot({
@@ -78,10 +87,17 @@ function Plot({
       <figcaption>
         {title}{" "}
         <strong>
-          {v == null ? "Нет замера" : num(v / scale) + " " + unit}
+          {v == null
+            ? "Нет замера"
+            : (unit === "USD"
+                ? v.toLocaleString("ru-RU", { maximumSignificantDigits: 5 })
+                : num(v / scale)) +
+              " " +
+              unit}
         </strong>
       </figcaption>
       <svg
+        aria-hidden="true"
         className="chart"
         viewBox="0 0 400 105"
         onClick={(e) => {
@@ -129,17 +145,22 @@ function Plot({
           ),
         )}
       </svg>
+      <small className="axis">
+        <span>{date(points[0].at)}</span>
+        <span>{date(points[points.length - 1].at)}</span>
+      </small>
     </figure>
   );
 }
 export function Telemetry() {
+  const [model, chooseModel] = useState("");
   const [stage, filter] = useState("");
   const [tab, switchTo] = useState(0);
   const ranges = [
     [0, 10],
     [10, 20],
-    [20, 34],
-    [34, metrics.length],
+    [20, metrics.findIndex((m) => m[0] === "queries")],
+    [metrics.findIndex((m) => m[0] === "queries"), metrics.length],
   ];
   const [hours, period] = useState(1),
     [index, pick] = useState(-1),
@@ -151,12 +172,34 @@ export function Telemetry() {
     return () => clearInterval(timer);
   }, [paused]);
   const { data, error } = useGet<Point[]>(
-    "telemetry/series?hours=" + hours + (stage ? "&stage=" + stage : ""),
+    "telemetry/series?hours=" +
+      hours +
+      (stage ? "&stage=" + stage : "") +
+      (model ? "&model=" + encodeURIComponent(model) : ""),
     tick,
   );
   const { data: health, error: issue } = useGet<{
     measured: string | null;
     fresh: boolean;
+    backup: string | null;
+    critical_space: boolean;
+    models: string[];
+    budget: { daily: number; spent: number };
+    alerts: {
+      message: string;
+      code: string;
+      started: string;
+      resolved?: string;
+      seconds: number;
+    }[];
+    sources: {
+      id: number;
+      paused: boolean;
+      checked?: string;
+      waiting: number;
+      errors: number;
+      age?: number;
+    }[];
   }>("telemetry/health", tick);
   const i = index === -1 ? (data?.length || 1) - 1 : index;
   return (
@@ -164,17 +207,30 @@ export function Telemetry() {
       <div className="between">
         <h1>Телеметрия</h1>
         <select
+          hidden={tab !== 1}
           aria-label="Этап модели"
           value={stage}
           onChange={(e) => filter(e.target.value)}
         >
-          <option value="">Все модели</option>
+          <option value="">Все этапы</option>
           <option value="text">Текст</option>
           <option value="photo">Фото</option>
           <option value="video">Видео</option>
           <option value="audio">Речь</option>
           <option value="embedding">Векторы</option>
         </select>
+        {tab === 1 && (
+          <select
+            aria-label="Модель"
+            value={model}
+            onChange={(e) => chooseModel(e.target.value)}
+          >
+            <option value="">Все модели</option>
+            {health?.models.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        )}
         <a href="#queue">К очереди</a>
         <div className="row">
           <select
@@ -200,6 +256,59 @@ export function Telemetry() {
         {health?.fresh ? "Данные актуальны" : "Нет свежего замера"} ·{" "}
         {health?.measured ? date(health.measured) : "ожидаем сборщик"}
       </div>
+      {health?.critical_space && (
+        <p role="alert" className="note warnbox">
+          Критически мало места. Новые замеры приостановлены.{" "}
+          <a href="#storage">Проверить хранилище</a>
+        </p>
+      )}
+      {health && tab === 1 && (
+        <div>
+          Сегодня по Москве · все модели с резервами ·{" "}
+          {health.budget.spent.toFixed(6)} из {health.budget.daily.toFixed(2)}{" "}
+          USD <a href="#models">Настроить бюджет</a>
+        </div>
+      )}
+      {health && (
+        <details>
+          <summary>
+            Предупреждения · {health.alerts.filter((x) => !x.resolved).length}{" "}
+            открыто · Источники · {health.sources.length}
+          </summary>
+          <p>
+            Последняя копия · {health.backup ? date(health.backup) : "пока нет"}
+          </p>
+          {health.alerts.map((x) => (
+            <p
+              className={x.resolved ? "note" : "note warnbox"}
+              key={x.code + x.started}
+            >
+              {x.resolved ? "Восстановлено " + date(x.resolved) : x.message}
+              <small>
+                {x.resolved ? x.message + " " : ""}С {date(x.started)} ·{" "}
+                {num(x.seconds / 60)} мин
+              </small>
+            </p>
+          ))}
+          {health.sources.map((s) => (
+            <div key={s.id} className="item">
+              <a href={"#queue/" + s.id}>Канал № {s.id} · задания</a>
+              <div>
+                {s.paused
+                  ? "Пауза"
+                  : s.checked
+                    ? date(s.checked)
+                    : "Не проверен"}
+                <small>
+                  Ожидает {s.waiting} · ошибок {s.errors}{" "}
+                  {s.age != null ? " · до " + num(s.age) + " с" : ""}
+                </small>
+              </div>
+            </div>
+          ))}
+          <a href="#storage">К прогнозу места</a>
+        </details>
+      )}
       {data && (
         <>
           <label>

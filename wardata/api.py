@@ -97,7 +97,27 @@ def create_app(local, monitor=True):
                     request.state.user = user
                 else:
                     sessions.pop(token, None)
-        response = await call_next(request)
+        started = time.perf_counter()
+
+        def failed_query():
+            from .search import log_query
+
+            try:
+                with pool.connection(timeout=0.2) as db:
+                    log_query(db, "failed", started, None, "error")
+            except Exception:  # noqa: BLE001 - preserve application response
+                return
+
+        response = None
+        try:
+            response = await call_next(request)
+        finally:
+            if (
+                (response is None or response.status_code >= 500)
+                and request.state.user
+                and request.url.path in {"/v1/search", "/v1/selections", "/v1/similar"}
+            ):
+                await asyncio.to_thread(failed_query)
         response.headers.update(
             {
                 "Cache-Control": "no-store",
@@ -109,6 +129,10 @@ def create_app(local, monitor=True):
         return response
 
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.get("/healthz")
+    def readiness():
+        return {"service": "wardata"}
 
     @app.post("/v1/login")
     def login(data: Login, response: Response, db: DB):
@@ -154,10 +178,12 @@ def create_app(local, monitor=True):
         return metrics.health(db)
 
     @app.get("/v1/telemetry/series")
-    def series(user: Admin, db: DB, hours: int = 1, stage: str | None = None):
+    def series(
+        user: Admin, db: DB, hours: int = 1, stage: str | None = None, model: str | None = None
+    ):
         if hours not in (1, 24, 168, 720):
             raise HTTPException(422, "Неизвестный период")
-        return metrics.series(db, hours, stage)
+        return metrics.series(db, hours, stage, model)
 
     from .sources import router
 

@@ -340,6 +340,9 @@ def evaluate(row, query, variants):
                 entry = {"names": event.get("names", []), "events": [event], "body": event["label"]}
                 result = lexical(entry, match, variants)
                 if result is not None:
+                    if not result:
+                        result = [{"field": "events", "value": event["label"], "via": "event"}]
+                    result[0]["event"] = {k: event.get(k) for k in ("label", "modality", "dates")}
                     return "yes", result
             return ("uncertain" if possible else "no"), []
     if scope.date_field == "mentioned":

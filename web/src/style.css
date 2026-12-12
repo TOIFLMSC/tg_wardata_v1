@@ -125,3 +125,22 @@ input[type="range"] {
     display: none;
   }
 }
+.axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 12px;
+}
+.axis span:last-child {
+  text-align: right;
+}
+.plots figcaption {
+  gap: 10px;
+}
+.plots figcaption strong {
+  text-align: right;
+}
+nav a:not([aria-current]):hover {
+  border-color: transparent;
+  text-decoration: underline;
+}

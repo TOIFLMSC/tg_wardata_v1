@@ -45,6 +45,7 @@ function Detail({
         ← К результатам
       </button>
       {error && <p role="alert">{error}</p>}
+      {!post && !error && <p role="status">Загружаем публикацию…</p>}
       {post && (
         <>
           <small>

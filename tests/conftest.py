@@ -35,7 +35,7 @@ def pool(local):
     with local.pool() as pool:
         with pool.connection() as db:
             db.execute(
-                "TRUNCATE selections,monitor.queries,sources,monitor.samples,audit,previews,throttle,usage CASCADE"
+                "TRUNCATE monitor.copies,monitor.rollups,monitor.alerts,selections,monitor.queries,sources,monitor.samples,audit,previews,throttle,usage CASCADE"
             )
             db.execute(
                 "UPDATE settings SET daily_usd=0,quality_approved=false,cleanup=false,epoch=0,ledger_hash='',quota=20000000000"

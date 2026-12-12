@@ -45,6 +45,21 @@ type Preview = {
 };
 const kinds = { photo: "Фото", video: "Видео", audio: "Аудио" };
 const flags = Object.keys(kinds) as (keyof Flags)[];
+const mediaTypes: Record<string, string> = {
+  ...kinds,
+  text: "Текст",
+  file: "Документ",
+};
+const unknownAction: Record<string, string> = {
+  accept: "принять",
+  review: "оставить для разбора",
+  exclude: "исключить",
+};
+const analysisStatus: Record<string, string> = {
+  pending: "включено",
+  skipped_by_rule: "выключено",
+  blocked_by_grant: "запрещено допуском",
+};
 const defaults: Flags = { photo: true, video: true, audio: true };
 function Options({
   value,
@@ -487,25 +502,23 @@ function Editor({
             </label>
           ))}
           <p>Если ничего не выбрано, принимаем все типы.</p>
-          {Object.entries({ ...kinds, text: "Текст", file: "Документ" }).map(
-            ([k, v]) => (
-              <label className="check" key={k}>
-                <input
-                  type="checkbox"
-                  checked={r.kinds.includes(k)}
-                  onChange={(e) =>
-                    set({
-                      ...r,
-                      kinds: e.target.checked
-                        ? [...r.kinds, k]
-                        : r.kinds.filter((x) => x !== k),
-                    })
-                  }
-                />
-                {v}
-              </label>
-            ),
-          )}
+          {Object.entries(mediaTypes).map(([k, v]) => (
+            <label className="check" key={k}>
+              <input
+                type="checkbox"
+                checked={r.kinds.includes(k)}
+                onChange={(e) =>
+                  set({
+                    ...r,
+                    kinds: e.target.checked
+                      ? [...r.kinds, k]
+                      : r.kinds.filter((x) => x !== k),
+                  })
+                }
+              />
+              {v}
+            </label>
+          ))}
         </details>
         <label>
           Тестовая публикация
@@ -785,11 +798,14 @@ export function ImportPage() {
                 Правила № {source.version} · до {source.rules.daily} в сутки
               </p>
               <p>
+                <b>Анализ моделями</b>
+                <br />
                 {flags
                   .map(
                     (k) =>
                       kinds[k] +
-                      (source.media_analysis[k] ? " включено" : " выключено"),
+                      " " +
+                      (analysisStatus[source.effective[k]] ?? "нет данных"),
                   )
                   .join(" · ")}
               </p>
@@ -805,7 +821,9 @@ export function ImportPage() {
                 Исключить · {source.rules.exclude.join(", ") || "нет"}
               </p>
               <p>
-                Типы · {source.rules.kinds.join(", ") || "все"}
+                Типы ·{" "}
+                {source.rules.kinds.map((k) => mediaTypes[k]).join(", ") ||
+                  "все"}
                 <br />
                 Даты · {source.rules.since || "без начала"} —{" "}
                 {source.rules.through || "без конца"}
@@ -813,9 +831,11 @@ export function ImportPage() {
                 Язык ·{" "}
                 {source.rules.language === "all"
                   ? "любой"
-                  : source.rules.language +
-                    " · неизвестный " +
-                    source.rules.unknown}
+                  : (source.rules.language === "ru"
+                      ? "русский"
+                      : "английский") +
+                    " · неизвестный язык — " +
+                    unknownAction[source.rules.unknown]}
                 <br />
                 Пересылки · {source.rules.forwards ? "да" : "нет"} · Обогащение
                 · {source.rules.enrich ? "да" : "нет"}

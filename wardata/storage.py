@@ -193,12 +193,12 @@ def storage(user: Admin, db: DB, days: int = 30, daily: int | None = None):
            WHERE r.mode IN ('latest','dates') AND a.state='pending' AND j.status='pending') backlog
        FROM settings""").fetchone()
     rates = db.execute("""SELECT (SELECT count(*) FROM (SELECT (bucket AT TIME ZONE 'Europe/Moscow')::date AS d
-           FROM monitor.samples WHERE bucket>=now()-interval '31 days'
-             AND bucket<date_trunc('day',now(),'Europe/Moscow') GROUP BY 1 HAVING count(*)>=1440) full_days) days,
-        (max((metrics->>'used')::bigint) FILTER(WHERE bucket=(SELECT max(bucket) FROM monitor.samples))
+           FROM monitor.timeline WHERE bucket>=now()-interval '31 days'
+             AND bucket<date_trunc('day',now(),'Europe/Moscow') GROUP BY 1 HAVING sum(observations)>=1440) full_days) days,
+        (max((metrics->>'used')::bigint) FILTER(WHERE bucket=(SELECT max(bucket) FROM monitor.timeline))
         -(array_agg((metrics->>'used')::bigint ORDER BY bucket))[1])::float8/
         greatest(1,extract(epoch FROM max(bucket)-min(bucket))/86400) trend
-        FROM monitor.samples WHERE bucket>now()-interval '30 days'""").fetchone()
+        FROM monitor.timeline WHERE bucket>now()-interval '30 days'""").fetchone()
     for window in (7, 30):
         rates[str(window)] = db.execute(
             """SELECT coalesce(sum(delta),0)::bigint total FROM storage_events

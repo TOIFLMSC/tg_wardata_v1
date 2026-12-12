@@ -31,3 +31,18 @@ def test_full_search(page):
     expect(page.locator("article")).to_contain_text("Север")
     page.set_viewport_size({"width": 390, "height": 812})
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_health_drill(page):
+    page.get_by_text("Телеметрия").click()
+    page.get_by_text("Предупреждения", exact=False).click()
+    expect(page.get_by_text("Нет свежей копии", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Модели и расходы").click()
+    page.get_by_label("Модель", exact=True).select_option("basic")
+    expect(page.get_by_text("все модели с резервами", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Поиск и Заря").click()
+    expect(page.get_by_text("Поиск · p99", exact=False)).to_be_visible()
+    page.get_by_role("link", name="задания", exact=False).click()
+    expect(page.get_by_text("Все каналы")).to_be_visible()
+    page.get_by_text("Этапы редакции", exact=False).first.click()
+    expect(page.locator("details[open] p").first).to_contain_text("№")

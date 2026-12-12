@@ -92,6 +92,12 @@ def test_lexical_and_event(pool, client, local):
     scope = {"dates": [{"from": "2025-05-23", "until": "2025-05-24"}]}
     assert hits("", scope) == {other}
     assert hits("Анна", dict(scope, date_field="event"), same_event=True) == {pid}
+    match = {"text": "Анна", "same_event": True, "modality": "reported"}
+    event_scope = dict(scope, date_field="event")
+    response = client.post("/v1/search", json={"match": match, "scope": event_scope})
+    event = response.json()["hits"][0]["matched"][0]["event"]
+    assert event["modality"] == "reported" and event["dates"][0]["start"] == "2025-05-23"
+    assert not hits("Анна", event_scope, same_event=True, modality="planned")
     assert not hits("несуществующий")
     assert (
         client.post(

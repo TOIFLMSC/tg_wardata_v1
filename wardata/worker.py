@@ -356,7 +356,9 @@ def step(pool):
 
 
 def run(local):
+    from .runtime import stopping
+
     with local.pool() as pool:
-        while True:
+        while not stopping(local):
             if not step(pool):
                 time.sleep(1)

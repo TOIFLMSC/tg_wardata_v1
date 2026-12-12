@@ -433,7 +433,9 @@ def run_reader(local, telegram=False):
             register_updates(client, pool)
             client.start()
         try:
-            while True:
+            from .runtime import stopping
+
+            while not stopping(local):
                 lock.execute("SELECT 1")
                 from .media import receive
 
