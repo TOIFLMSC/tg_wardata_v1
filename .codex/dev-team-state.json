@@ -1,0 +1,12 @@
+{
+  "files": {
+    ".codex/agents/dev-team-designer.toml": "d85edf775175934dc2b7afaf63de4ba3d5bfd1699f663569604ffb126b5ac100",
+    ".codex/agents/dev-team-finder.toml": "8f888916f5347484de4a5495719cddf1f7e8001bf82168aef0b7844b5c5dfde0",
+    ".codex/agents/dev-team-librarian.toml": "6484ca88bfabceeca32fc2885fe15f74fa4543408a96e482972a94ebbbf3ec86",
+    ".codex/agents/dev-team-oracle.toml": "621b1aa6c6b0344635bf4aa6c3a7522bf6bf646075160f708beb55839703cd7e",
+    ".codex/agents/dev-team-reviewer.toml": "aa65f4ef33ff2c8310c3ccdb934ab7ca91dc1d0ab3e3f66822da335ef0ea0b66",
+    ".codex/config.toml": "49538422f307e1d72031e7b421b35f05b7f04baa3e7dce27f44d0d8894f988a9"
+  },
+  "rules": "dc50c4519772a08f607e43cff374242b9476b030fca918629e85a8bd211c71f5",
+  "version": "0.1.0"
+}

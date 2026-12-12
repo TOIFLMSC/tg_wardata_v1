@@ -1,0 +1,21 @@
+# Local credentials and content
+.env*
+!.env.example
+*.session*
+*.pem
+*.key
+*.p12
+*.sqlite*
+*.db*
+*.log
+/data/
+/media/
+/backups/
+/secrets/
+/runtime/
+/.local/
+/.tmp/
+__pycache__/
+.venv/
+node_modules/
+dist/
