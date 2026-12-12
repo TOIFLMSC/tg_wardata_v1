@@ -21,7 +21,7 @@ uv run python -m wardata api
 uv run ruff check wardata tests tools
 uv run ruff format --check wardata tests tools
 pnpm.cmd --dir web run build
-uv run pytest -q
+uv run python -m pytest -q
 node --check docs/ui/demo.js
 git diff --check
 ```

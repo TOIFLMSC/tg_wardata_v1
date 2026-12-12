@@ -25,5 +25,5 @@ jobs:
       - run: pnpm --dir web run build
       - run: uv run ruff check wardata tests tools
       - run: uv run ruff format --check wardata tests tools
-      - run: uv run pytest -q
+      - run: uv run python -m pytest -q
       - run: node --check docs/ui/demo.js && git diff --check
