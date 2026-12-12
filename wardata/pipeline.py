@@ -8,13 +8,19 @@ from psycopg.types.json import Jsonb
 from .access import allowed
 from .extraction import base
 from .queue import enqueue
-from .rules import ZONE, Rule, stages
+from .rules import ZONE, Rule, local_settings, stages
 
 
-def plan(db, source, revision, effective, run="first"):
+def plan(db, source, revision, effective, run="first", *, original=None):
     versions = {v["stage"]: v for v in db.execute("SELECT * FROM model_versions WHERE active")}
     assets = db.execute("SELECT * FROM assets WHERE revision=%s", (revision,)).fetchall()
     tasks = [("text", None), ("embedding", None)]
+    external = allowed(source, "openai") and (
+        original is None or not local_settings(source) or original.send_openai
+    )
+    if local_settings(source) and not external:
+        # The local text index is already scheduled by ingest.
+        tasks = []
     for asset in assets:
         for stage in {
             "photo": ["photo", "image_index", "compress"],
@@ -23,9 +29,10 @@ def plan(db, source, revision, effective, run="first"):
         }.get(asset["kind"], []):
             tasks.append((stage, asset["id"]))
     for stage, asset_id in tasks:
-        version = versions[
-            "audio" if stage == "video_audio" else "text" if stage == "compress" else stage
-        ]
+        model_stage = {"preview": "video", "video_audio": "audio", "compress": "text"}.get(
+            stage, stage
+        )
+        version = versions[model_stage]
         payload = {
             "stage": stage,
             "asset": asset_id,
@@ -48,7 +55,7 @@ def plan(db, source, revision, effective, run="first"):
         state = effective.get(stage, "pending")
         if stage in ("compress", "preview"):
             state = "pending" if allowed(source, "media") else "blocked_by_grant"
-        elif version["provider"] == "openai" and not allowed(source, "openai"):
+        elif version["provider"] == "openai" and not external:
             state = "blocked_by_grant"
         if state != "pending":
             db.execute(

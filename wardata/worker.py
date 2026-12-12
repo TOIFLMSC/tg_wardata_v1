@@ -27,6 +27,17 @@ def permission(db, job, config):
     ).fetchone()
     payload = job["payload"]
     stage = payload["stage"]
+    if (
+        config.provider == "openai"
+        and db.execute(
+            "SELECT id FROM jobs WHERE id=%s AND reason='policy'", (job["id"],)
+        ).fetchone()
+    ):
+        if db.execute(
+            "SELECT id FROM usage WHERE job=%s AND status IN ('sending','unknown')", (job["id"],)
+        ).fetchone():
+            raise Blocked("reconcile")
+        raise Blocked("skipped_by_rule")
     if not source or not allowed(source, "archive") or source["grant_version"] != payload["grant"]:
         raise Blocked("blocked_by_grant")
     status = stages(source, Rule.model_validate(source["rules"])).get(stage, "pending")

@@ -15,7 +15,7 @@ from telethon.sync import TelegramClient
 from .access import allowed, ledger
 from .archive import Part, Record, ingest
 from .catalog import Directory, public_handles
-from .rules import Import, Rule
+from .rules import Import, Rule, text_only
 from .sources import launch
 
 
@@ -212,6 +212,15 @@ def apply_page(db, run, records, exhausted):
             continue
         decision = "after" if end and instant >= end else rule.decide(record)
         revision = None
+        if (
+            decision == "accept"
+            and text_only(source, run)
+            and not any(p.text.strip() for p in record.parts)
+            and not db.execute(
+                "SELECT id FROM posts WHERE source_id=%s AND external_key=%s", (sid, record.key)
+            ).fetchone()
+        ):
+            decision = "no_text"
         if decision == "accept":
             pid, decision = ingest(db, sid, record, spec.mode, run)
             revision = db.execute(

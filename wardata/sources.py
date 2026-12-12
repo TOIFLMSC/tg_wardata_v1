@@ -5,13 +5,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Response
 from psycopg.types.json import Jsonb
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, StrictBool
 
 from .access import allowed
 from .api import DB, Admin
 from .archive import Record, Strict
 from .revocations import revoke
-from .rules import Analysis, Import, Rule, stages, update_rules
+from .rules import Analysis, Import, Rule, local_settings, permissions, stages, update_rules
 
 router = APIRouter(prefix="/v1")
 
@@ -29,6 +29,7 @@ def present(source):
     rule = Rule.model_validate(source["rules"])
     return source | {
         "rules": rule,
+        "local_settings": local_settings(source),
         "media_analysis": rule.media_analysis,
         "effective": stages(source, rule),
     }
@@ -79,6 +80,8 @@ def resolved(token: UUID, user: Admin, db: DB):
 
 
 class Create(Strict):
+    start: StrictBool = False
+    save_media: StrictBool = False
     preview_id: UUID
     media_analysis: Analysis = Rule().media_analysis
 
@@ -88,24 +91,37 @@ def create(data: Create, user: Admin, db: DB):
     row = resolved(data.preview_id, user, db)
     if not row["external_id"] or row["error"]:
         raise HTTPException(409, "Нужна проверка публичного канала")
-    return register(db, user, row, data.media_analysis)
+    return register(
+        db, user, row, data.media_analysis, start=data.start, save_media=data.save_media
+    )
 
 
-def register(db, user, row, analysis, *, skip_existing=False):
-    rule = Jsonb(Rule(media_analysis=analysis).model_dump(mode="json"))
+def register(db, user, row, analysis, *, skip_existing=False, start=False, save_media=False):
     demo = row["origin"] == "synthetic"
+    settings = Rule(media_analysis=analysis, save_media=demo or save_media)
+    rule = Jsonb(settings.model_dump(mode="json"))
+    active = start and not demo
+    flags = (
+        ["archive", "read", "media", "model", "embedding", "brief"]
+        if demo
+        else permissions(settings)
+        if active
+        else []
+    )
     source = db.execute(
-        """INSERT INTO sources(origin,external_id,handle,title,rules,permissions,basis,readers)
-        VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING *""",
+        """INSERT INTO sources(origin,external_id,handle,title,rules,permissions,basis,readers,paused,managed_collection)
+        VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING *""",
         (
             row["origin"],
             row["external_id"],
             row["handle"],
             row["title"],
             rule,
-            ["archive", "read", "media", "model", "embedding", "brief"] if demo else [],
+            flags,
             "Учебный канал" if demo else None,
             ["reader"] if demo else [],
+            not active,
+            active,
         ),
     ).fetchone()
     if not source:
@@ -125,6 +141,8 @@ def register(db, user, row, analysis, *, skip_existing=False):
         "INSERT INTO rule_history(source_id,version,rules) VALUES(%s,1,%s)", (source["id"], rule)
     )
     audit(db, user, "create", source["id"])
+    if active:
+        audit(db, user, "activate", source["id"])
     return present(source)
 
 
@@ -177,6 +195,7 @@ def grant(sid: int, data: Grant, user: Admin, db: DB):
     source = get_source(db, sid)
     if (
         source["basis"]
+        or source["permissions"]
         or len(data.basis.strip()) < 8
         or len(data.withdrawal.strip()) < 3
         or data.valid_until <= datetime.now(UTC)
@@ -199,14 +218,25 @@ def grant(sid: int, data: Grant, user: Admin, db: DB):
 
 
 class Control(Strict):
-    action: Literal["pause", "resume", "hide", "show", "revoke"]
+    action: Literal["pause", "resume", "hide", "show", "revoke", "activate"]
+    version: int | None = None
+    rules: Rule | None = None
     confirm: str | None = None
 
 
 @router.post("/sources/{sid}/actions")
 def control(sid: int, data: Control, user: Admin, db: DB):
     source = get_source(db, sid)
-    if data.action == "revoke":
+    if data.action == "activate":
+        if not local_settings(source) or source["permissions"] or source["version"] != data.version:
+            raise HTTPException(409, "Настройки изменились. Перечитайте канал.")
+        rule = update_rules(db, source, data.rules or Rule())
+        db.execute(
+            """UPDATE sources SET permissions=%s,readers=%s,paused=false,managed_collection=true,next_check=now()
+                      WHERE id=%s""",
+            (permissions(rule), ["reader"] if rule.share_reader else [], sid),
+        )
+    elif data.action == "revoke":
         total = db.execute("SELECT count(*) n FROM posts WHERE source_id=%s", (sid,)).fetchone()[
             "n"
         ]
@@ -215,7 +245,7 @@ def control(sid: int, data: Control, user: Admin, db: DB):
         revoke(db, source)
     elif data.action in {"pause", "resume"}:
         if data.action == "resume" and not allowed(source, "archive"):
-            raise HTTPException(403, "Нет допуска")
+            raise HTTPException(403, "Сбор недоступен для этого канала")
         db.execute(
             "UPDATE sources SET paused=%s,next_check=now() WHERE id=%s",
             (data.action == "pause", sid),
@@ -229,7 +259,7 @@ def control(sid: int, data: Control, user: Admin, db: DB):
 def launch(db, data, key):
     source = get_source(db, data.source_id)
     if not allowed(source, "archive"):
-        raise HTTPException(403, "Нет допуска к архивированию")
+        raise HTTPException(403, "Архивирование для этого канала недоступно")
     spec = data.model_dump(mode="json")
     old = db.execute("SELECT * FROM imports WHERE token=%s", (key,)).fetchone()
     if old:
@@ -367,7 +397,7 @@ def audience(sid: int, data: Audience, user: Admin, db: DB):
         if source["origin"] != "synthetic":
             needed += ["model", "openai"]
         if not all(allowed(source, p) for p in needed):
-            raise HTTPException(403, "Проверьте допуск к брифам и передаче модели")
+            raise HTTPException(403, "Проверьте настройки брифов Зари и отправки в OpenAI")
         readers.append(prefix + str(data.version))
     db.execute("UPDATE sources SET readers=%s WHERE id=%s", (readers, sid))
     db.execute(

@@ -1,9 +1,13 @@
-import { useEffect, useState, useCallback } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import { api, date, useGet } from "./api";
 import { ChannelPicker } from "./ChannelPicker";
 import { Telegram } from "./Telegram";
 export type Flags = { photo: boolean; video: boolean; audio: boolean };
 type Rules = {
+  save_media: boolean;
+  send_openai: boolean;
+  zarya: boolean;
+  share_reader: boolean;
   media_analysis: Flags;
   include: string[];
   exclude: string[];
@@ -26,7 +30,7 @@ export type Source = {
   media_analysis: Flags;
   rules: Rules;
   origin: string;
-  basis: string | null;
+  local_settings: boolean;
   valid_until: string | null;
   effective: Record<string, string>;
   permissions: string[];
@@ -60,7 +64,7 @@ const unknownAction: Record<string, string> = {
 const analysisStatus: Record<string, string> = {
   pending: "включено",
   skipped_by_rule: "выключено",
-  blocked_by_grant: "запрещено допуском",
+  blocked_by_grant: "недоступно",
 };
 const defaults: Flags = { photo: true, video: true, audio: true };
 function Options({
@@ -97,9 +101,11 @@ export function Sources() {
   const [notice, notify] = useState("");
   const [analysis, change] = useState(defaults);
   const [draft, setDraft] = useState<string[]>([]);
+  const [draftMedia, rememberMedia] = useState(false);
   const [manualVersion, nextManual] = useState(0);
-  function manual(ids = draft) {
+  function manual(ids = draft, media = draftMedia) {
     setDraft(ids);
+    rememberMedia(ids.length > 0 && media);
     nextManual((n) => n + 1);
     notify("");
     showPicker(false);
@@ -114,6 +120,7 @@ export function Sources() {
     if (!value) {
       showPicker(false);
       setDraft([]);
+      rememberMedia(false);
     }
   }, []);
   const [v, refresh] = useState(0),
@@ -148,22 +155,23 @@ export function Sources() {
         <ChannelPicker
           close={() => {
             setDraft([]);
+            rememberMedia(false);
             showPicker(false);
           }}
           manual={manual}
           draft={draft}
+          draftMedia={draftMedia}
           analysis={analysis}
           change={change}
           complete={({ added, skipped }) => {
             showPicker(false);
             setDraft([]);
+            rememberMedia(false);
             search("");
             reload(added[0] || 0);
             notify(
               (added.length
-                ? "Добавлено каналов: " +
-                  added.length +
-                  ". Сбор пока выключен. Откройте канал и зарегистрируйте допуск."
+                ? "Добавлено каналов: " + added.length + ". Сбор включён."
                 : "Новых каналов нет.") +
                 (skipped ? " Уже в архиве: " + skipped + "." : ""),
             );
@@ -201,12 +209,14 @@ export function Sources() {
                 </b>
                 <small>
                   {s.origin === "synthetic" ? "Учебный · " : ""}
-                  {!s.basis
-                    ? "Нет допуска"
+                  {!s.permissions.includes("archive")
+                    ? "Сбор выключен"
                     : s.paused
                       ? "Опрос остановлен"
-                      : "Опрос включён"}{" "}
-                  · {s.total} публикаций {s.hidden && "· Скрыт"}
+                      : s.permissions.includes("media")
+                        ? "Тексты и вложения"
+                        : "Только тексты"}{" "}
+                  · Публикаций: {s.total} {s.hidden && "· Скрыт"}
                 </small>
               </button>
             ))}
@@ -242,6 +252,7 @@ function Create({
   change: (value: Flags) => void;
 }) {
   const [origin, mode] = useState("telegram"),
+    [saveMedia, setMedia] = useState(false),
     [handle, type] = useState(""),
     [preview, set] = useState<Preview>(),
     [error, fail] = useState("");
@@ -274,6 +285,8 @@ function Create({
                 await api<Source>("sources", {
                   preview_id: preview.id,
                   media_analysis: analysis,
+                  start: origin === "telegram",
+                  save_media: origin === "telegram" && saveMedia,
                 })
               ).id,
             );
@@ -321,12 +334,25 @@ function Create({
           {preview.title} · ID {preview.external_id}
         </p>
       )}
-      <Options value={analysis} change={change} />
+      {origin === "telegram" && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={saveMedia}
+            onChange={(e) => setMedia(e.target.checked)}
+          />
+          Сохранять вложения
+        </label>
+      )}
+      {(origin !== "telegram" || saveMedia) && (
+        <Options value={analysis} change={change} />
+      )}
       {origin === "telegram" && (
         <small>
           {!connected && "Для проверки подключите Telegram выше. "}
-          Сбор останется выключенным до регистрации основания и разрешённых
-          операций.
+          После добавления начнётся сбор новых публикаций{" "}
+          {saveMedia ? "с вложениями" : "без вложений"}. Историю можно загрузить
+          отдельно.
         </small>
       )}
       {(error || preview?.error || issue) && (
@@ -339,7 +365,11 @@ function Create({
         }
         className="primary"
       >
-        {preview?.external_id ? "Создать источник" : "Проверить канал"}
+        {preview?.external_id
+          ? origin === "telegram"
+            ? "Добавить и включить сбор"
+            : "Создать источник"
+          : "Проверить канал"}
       </button>
     </form>
   );
@@ -356,6 +386,7 @@ function Editor({
     [error, fail] = useState(""),
     [text, type] = useState(""),
     [example, result] = useState("");
+  const settings = useRef<HTMLFormElement>(null);
   const root = "sources/" + s.id + "/";
   async function send(path: string, body: unknown, options?: RequestInit) {
     fail("");
@@ -383,8 +414,8 @@ function Editor({
         <details>
           <summary>Получатели брифов Зари</summary>
           <p>
-            Один случайный идентификатор для каждого получателя. Для открытых
-            каналов требуется допуск на передачу модели.
+            Один случайный идентификатор для каждого получателя. Управляйте
+            передачей данных в настройках канала.
           </p>
           {s.readers
             ?.filter((x) => x.startsWith("zarya:"))
@@ -421,7 +452,7 @@ function Editor({
               <input required name="who" pattern="[0-9a-f]{32}" />
             </label>
             <label>
-              Версия допуска
+              Версия доступа в Заре
               <input
                 required
                 name="grant"
@@ -434,69 +465,40 @@ function Editor({
           </form>
         </details>
       )}
-      {!s.basis ? (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            send("grant", {
-              basis: f.get("basis"),
-              withdrawal: f.get("withdrawal"),
-              valid_until: new Date(String(f.get("valid"))).toISOString(),
-              permissions: f.getAll("permissions"),
-              readers: f.getAll("readers"),
-            });
-          }}
-        >
-          <h3>Допуск к сбору</h3>
-          <label>
-            Основание и область согласия
-            <input name="basis" minLength={8} required />
-          </label>
-          <label>
-            Как отозвать согласие
-            <input name="withdrawal" required minLength={3} />
-          </label>
-          <label>
-            Действует до, местное время
-            <input type="datetime-local" name="valid" required />
-          </label>
-          {Object.entries({
-            archive: "Архивирование",
-            read: "Просмотр",
-            media: "Копирование файлов",
-            model: "Модельный анализ",
-            embedding: "Векторный индекс",
-            brief: "Бриф Зари",
-            openai: "Передача в OpenAI",
-          }).map(([k, v]) => (
-            <label key={k} className="check">
-              <input
-                type="checkbox"
-                name="permissions"
-                value={k}
-                required={k === "archive"}
-              />
-              {v}
-            </label>
-          ))}
-          <label className="check">
-            <input type="checkbox" name="readers" value="reader" />
-            Доступ читателя
-          </label>
-          <button>Зарегистрировать допуск</button>
-        </form>
+      {s.local_settings && !s.permissions.includes("archive") ? (
+        <div className="row">
+          <button
+            className="primary"
+            onClick={() => {
+              if (settings.current?.reportValidity()) {
+                send("actions", {
+                  action: "activate",
+                  version: s.version,
+                  rules: r,
+                });
+              }
+            }}
+          >
+            Включить сбор
+          </button>
+          <small>
+            Сохраним правила ниже и начнём опрос. История загружается отдельно.
+          </small>
+        </div>
       ) : (
         <div className="row">
           <button onClick={() => action(s.paused ? "resume" : "pause")}>
             {s.paused ? "Включить опрос" : "Остановить опрос"}
           </button>
-          <button onClick={() => action(s.hidden ? "show" : "hide")}>
-            {s.hidden ? "Показать читателям" : "Скрыть от читателей"}
-          </button>
+          {(!s.local_settings || s.readers.length > 0) && (
+            <button onClick={() => action(s.hidden ? "show" : "hide")}>
+              {s.hidden ? "Показать читателям" : "Скрыть от читателей"}
+            </button>
+          )}
         </div>
       )}
       <form
+        ref={settings}
         onSubmit={(e) => {
           e.preventDefault();
           send("rules", r, {
@@ -505,10 +507,30 @@ function Editor({
           });
         }}
       >
-        <Options
-          value={r.media_analysis}
-          change={(media_analysis) => set({ ...r, media_analysis })}
-        />
+        {s.local_settings && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={r.save_media}
+                onChange={(e) => set({ ...r, save_media: e.target.checked })}
+              />
+              Сохранять вложения
+            </label>
+            {!r.save_media && (
+              <small>
+                В архив и поиск попадают только текст и подписи. Публикации без
+                текста пропускаются.
+              </small>
+            )}
+          </>
+        )}
+        {(!s.local_settings || r.save_media) && (
+          <Options
+            value={r.media_analysis}
+            change={(media_analysis) => set({ ...r, media_analysis })}
+          />
+        )}
         <div className="formgrid">
           {(["daily", "interval"] as const).map((k) => (
             <label key={k}>
@@ -517,6 +539,7 @@ function Editor({
                 type="number"
                 value={r[k]}
                 min={k === "daily" ? 1 : 30}
+                max={k === "daily" ? 100000 : 86400}
                 required
                 onChange={(e) => set({ ...r, [k]: +e.target.value })}
               />
@@ -555,14 +578,56 @@ function Editor({
           />
           Принимать пересылки
         </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={r.enrich}
-            onChange={(e) => set({ ...r, enrich: e.target.checked })}
-          />
-          Обогащать новые записи
-        </label>
+        {s.local_settings && (
+          <details>
+            <summary>OpenAI, Заря и читатели</summary>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={r.send_openai}
+                onChange={(e) =>
+                  set({
+                    ...r,
+                    send_openai: e.target.checked,
+                    zarya: e.target.checked && r.zarya,
+                  })
+                }
+              />
+              Разрешить отправку материалов в OpenAI
+            </label>
+            <small>
+              Запросы к внешним моделям расходуют бюджет. Выбор моделей и лимиты
+              задаются в разделе «Модели».
+            </small>
+            <label className="check">
+              <input
+                type="checkbox"
+                disabled={!r.send_openai}
+                checked={r.zarya}
+                onChange={(e) => set({ ...r, zarya: e.target.checked })}
+              />
+              Использовать в брифах Зари через OpenAI
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={r.share_reader}
+                onChange={(e) => set({ ...r, share_reader: e.target.checked })}
+              />
+              Открыть архив читателям
+            </label>
+          </details>
+        )}
+        {(!s.local_settings || r.save_media || r.send_openai) && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={r.enrich}
+              onChange={(e) => set({ ...r, enrich: e.target.checked })}
+            />
+            Обогащать новые записи
+          </label>
+        )}
         <details>
           <summary>Язык, даты и типы</summary>
           <label>
@@ -650,7 +715,7 @@ function Editor({
         </p>
       </form>
       <details>
-        <summary className="warn">Отозвать права и удалить записи</summary>
+        <summary className="warn">Отключить канал и удалить записи</summary>
         <p>
           Будут удалены публикации ({s.total}), редакции, вложения и задания.
           Для подтверждения введите {s.id}/{s.total}
@@ -893,18 +958,20 @@ export function ImportPage() {
               <p>
                 Правила № {source.version} · до {source.rules.daily} в сутки
               </p>
-              <p>
-                <b>Анализ моделями</b>
-                <br />
-                {flags
-                  .map(
-                    (k) =>
-                      kinds[k] +
-                      " " +
-                      (analysisStatus[source.effective[k]] ?? "нет данных"),
-                  )
-                  .join(" · ")}
-              </p>
+              {(!source.local_settings || source.rules.save_media) && (
+                <p>
+                  <b>Анализ моделями</b>
+                  <br />
+                  {flags
+                    .map(
+                      (k) =>
+                        kinds[k] +
+                        " " +
+                        (analysisStatus[source.effective[k]] ?? "нет данных"),
+                    )
+                    .join(" · ")}
+                </p>
+              )}
               <p>
                 {source.permissions.includes("media")
                   ? "Все разрешённые вложения"
@@ -934,20 +1001,31 @@ export function ImportPage() {
                     unknownAction[source.rules.unknown]}
                 <br />
                 Пересылки · {source.rules.forwards ? "да" : "нет"} · Обогащение
-                · {source.rules.enrich ? "да" : "нет"}
+                ·{" "}
+                {source.rules.enrich &&
+                (!source.local_settings ||
+                  source.rules.save_media ||
+                  source.rules.send_openai)
+                  ? "да"
+                  : "нет"}
               </p>
-              {Object.values(source.effective).includes("blocked_by_grant") && (
-                <small>
-                  Ограничения допуска имеют приоритет над настройками анализа.
-                </small>
-              )}
+              {!source.local_settings &&
+                Object.values(source.effective).includes(
+                  "blocked_by_grant",
+                ) && (
+                  <small>Для этого канала доступны не все виды анализа.</small>
+                )}
               {source.valid_until && (
-                <p>Допуск до {date(source.valid_until)}</p>
+                <p>Доступ до {date(source.valid_until)}</p>
               )}
               {(!source.permissions.includes("archive") ||
                 (!!source.valid_until &&
                   Date.parse(source.valid_until) <= Date.now())) && (
-                <strong>Нет допуска к архивированию</strong>
+                <strong>
+                  {source.local_settings
+                    ? "Включите сбор в разделе «Источники»"
+                    : "Архивирование для этого канала недоступно"}
+                </strong>
               )}
             </>
           ) : (

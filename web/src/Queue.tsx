@@ -49,8 +49,9 @@ const words: Record<string, string> = {
   embedding: "Вектор",
   enrich: "Обогащение",
   compress: "Сжатие",
+  no_text: "Без текста или подписи",
   skipped_by_rule: "Отключено правилом",
-  blocked_by_grant: "Нет допуска",
+  blocked_by_grant: "Операция недоступна",
   flood_wait: "Пауза Telegram",
 };
 const label = (s: string) => words[s] || s;

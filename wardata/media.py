@@ -25,7 +25,7 @@ def blob_path(local, sid, sha):
 
 def register(db, source, revision, parts, mode):
     for part in parts:
-        if not part.media:
+        if not part.media or part.media.get("omitted"):
             continue
         granted = allowed(source, "media")
         media = part.media
