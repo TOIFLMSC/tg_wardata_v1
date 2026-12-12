@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { api, date, useGet } from "./api";
+import { ChannelPicker } from "./ChannelPicker";
 import { Telegram } from "./Telegram";
-type Flags = { photo: boolean; video: boolean; audio: boolean };
+export type Flags = { photo: boolean; video: boolean; audio: boolean };
 type Rules = {
   media_analysis: Flags;
   include: string[];
@@ -92,13 +93,36 @@ function Options({
 }
 
 export function Sources() {
+  const [picker, showPicker] = useState(false);
+  const [notice, notify] = useState("");
+  const [analysis, change] = useState(defaults);
+  const [draft, setDraft] = useState<string[]>([]);
+  const [manualVersion, nextManual] = useState(0);
+  function manual(ids = draft) {
+    setDraft(ids);
+    nextManual((n) => n + 1);
+    notify("");
+    showPicker(false);
+    choose(0);
+    requestAnimationFrame(() =>
+      document.getElementById("channel-handle")?.focus(),
+    );
+  }
   const [connected, setConnected] = useState(false);
+  const connectionChanged = useCallback((value: boolean) => {
+    setConnected(value);
+    if (!value) {
+      showPicker(false);
+      setDraft([]);
+    }
+  }, []);
   const [v, refresh] = useState(0),
     [id, choose] = useState(0);
   const { data, error } = useGet<Source[]>("sources", v);
   const [filter, search] = useState("");
   const selected = data?.find((s) => s.id === id);
   function reload(sid: number) {
+    notify("");
     choose(sid);
     refresh((n) => n + 1);
   }
@@ -109,9 +133,53 @@ export function Sources() {
     <>
       <div className="between">
         <h1>Источники</h1>
-        <button onClick={() => choose(0)}>Добавить канал</button>
+        <div className="row">
+          {connected && <button onClick={() => manual()}>По ссылке</button>}
+          <button
+            className="primary"
+            onClick={() => (connected ? showPicker(true) : manual())}
+          >
+            Добавить канал
+          </button>
+        </div>
       </div>
-      <Telegram onConnection={setConnected} />
+      <Telegram onConnection={connectionChanged} />
+      {picker && connected && (
+        <ChannelPicker
+          close={() => {
+            setDraft([]);
+            showPicker(false);
+          }}
+          manual={manual}
+          draft={draft}
+          analysis={analysis}
+          change={change}
+          complete={({ added, skipped }) => {
+            showPicker(false);
+            setDraft([]);
+            search("");
+            reload(added[0] || 0);
+            notify(
+              (added.length
+                ? "Добавлено каналов: " +
+                  added.length +
+                  ". Сбор пока выключен. Откройте канал и зарегистрируйте допуск."
+                : "Новых каналов нет.") +
+                (skipped ? " Уже в архиве: " + skipped + "." : ""),
+            );
+          }}
+        />
+      )}
+      {draft.length > 0 && !picker && (
+        <button onClick={() => showPicker(true)}>
+          Вернуться к выбору · {draft.length}
+        </button>
+      )}
+      {notice && (
+        <p className="note" role="status">
+          {notice}
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="grid">
         <section className="block">
@@ -148,7 +216,13 @@ export function Sources() {
           {selected ? (
             <Editor source={selected} reload={reload} />
           ) : (
-            <Create reload={reload} connected={connected} />
+            <Create
+              key={manualVersion}
+              reload={reload}
+              connected={connected}
+              analysis={analysis}
+              change={change}
+            />
           )}
         </aside>
       </div>
@@ -157,16 +231,19 @@ export function Sources() {
 }
 
 function Create({
+  analysis,
+  change,
   reload,
   connected,
 }: {
   reload: (id: number) => void;
   connected: boolean;
+  analysis: Flags;
+  change: (value: Flags) => void;
 }) {
   const [origin, mode] = useState("telegram"),
     [handle, type] = useState(""),
     [preview, set] = useState<Preview>(),
-    [analysis, change] = useState(defaults),
     [error, fail] = useState("");
   const [tick, refresh] = useState(0);
   const waiting = !!preview && !preview.external_id && !preview.error;
@@ -222,6 +299,7 @@ function Create({
       <label>
         Имя или ссылка
         <input
+          id="channel-handle"
           placeholder="@museum"
           required
           value={handle}

@@ -88,7 +88,11 @@ def create(data: Create, user: Admin, db: DB):
     row = resolved(data.preview_id, user, db)
     if not row["external_id"] or row["error"]:
         raise HTTPException(409, "Нужна проверка публичного канала")
-    rule = Jsonb(Rule(media_analysis=data.media_analysis).model_dump(mode="json"))
+    return register(db, user, row, data.media_analysis)
+
+
+def register(db, user, row, analysis, *, skip_existing=False):
+    rule = Jsonb(Rule(media_analysis=analysis).model_dump(mode="json"))
     demo = row["origin"] == "synthetic"
     source = db.execute(
         """INSERT INTO sources(origin,external_id,handle,title,rules,permissions,basis,readers)
@@ -105,6 +109,8 @@ def create(data: Create, user: Admin, db: DB):
         ),
     ).fetchone()
     if not source:
+        if skip_existing:
+            return None
         renamed = db.execute(
             """UPDATE sources SET handle=%s,title=%s,version=version+1
             WHERE external_id=%s AND origin='telegram' AND NOT revoked AND handle<>%s
