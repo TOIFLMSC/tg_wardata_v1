@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, date, useGet } from "./api";
 
+import { Attachment, type Asset } from "./Attachment";
 export type Post = {
+  assets: Asset[];
   id: number;
   revision: number;
   title: string;
@@ -11,7 +13,15 @@ export type Post = {
   removed_at?: string;
   parts: { id: number }[];
 };
-function Detail({ hit, back }: { hit: Post; back: () => void }) {
+function Detail({
+  hit,
+  back,
+  admin,
+}: {
+  admin: boolean;
+  hit: Post;
+  back: () => void;
+}) {
   const { data: post, error } = useGet<Post>(
     "posts/" + hit.id + "?revision=" + hit.revision,
   );
@@ -32,6 +42,9 @@ function Detail({ hit, back }: { hit: Post; back: () => void }) {
             <p className="note">Удалено в источнике {date(post.removed_at)}</p>
           )}
           <p className="copy">{post.body}</p>
+          {post.assets.map((item) => (
+            <Attachment key={item.id} item={item} admin={admin} />
+          ))}
           <dl>
             <dt>Публикация</dt>
             <dd>№ {post.id}</dd>
@@ -46,7 +59,7 @@ function Detail({ hit, back }: { hit: Post; back: () => void }) {
   );
 }
 
-export function Archive() {
+export function Archive({ admin }: { admin: boolean }) {
   const [text, type] = useState(""),
     [query, search] = useState({ text: "" });
   const [hits, show] = useState<Post[]>(),
@@ -117,7 +130,9 @@ export function Archive() {
             </button>
           ))}
         </div>
-        {hit && <Detail hit={hit} back={() => select(undefined)} />}
+        {hit && (
+          <Detail admin={admin} hit={hit} back={() => select(undefined)} />
+        )}
       </div>
     </section>
   );

@@ -26,7 +26,14 @@ def capacity(db):
         disk = shutil.disk_usage(root).free
     except OSError as exc:
         raise HTTPException(507, "Недоступен каталог архива") from exc
-    return {"quota": quota, "used": used, "disk_free": disk, "free": min(quota - used, disk)}
+    reserved = int(db.execute("SELECT coalesce(sum(size),0) n FROM reservations").fetchone()["n"])
+    return {
+        "quota": quota,
+        "used": used,
+        "disk_free": disk,
+        "reserved": reserved,
+        "free": max(0, min(quota - used, disk) - reserved),
+    }
 
 
 def require_space(db, size=0, reserve=512_000_000):

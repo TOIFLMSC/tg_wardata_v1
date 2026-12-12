@@ -10,6 +10,12 @@ form.search button {
 .bar {
   min-height: 68px;
 }
+figure img,
+figure video,
+figure audio {
+  max-width: 100%;
+  display: block;
+}
 .logout {
   color: white;
   background: transparent;

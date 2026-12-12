@@ -25,6 +25,8 @@ export type Source = {
   rules: Rules;
   origin: string;
   basis: string | null;
+  valid_until: string | null;
+  effective: Record<string, string>;
   permissions: string[];
   paused: boolean;
   hidden: boolean;
@@ -123,7 +125,7 @@ export function Sources() {
             ))}
           </div>
         </section>
-        <aside className="block" key={id + ":" + v}>
+        <aside className="block" key={id + ":" + selected?.version}>
           {selected ? (
             <Editor source={selected} reload={reload} />
           ) : (
@@ -704,7 +706,12 @@ export function ImportPage() {
           {(error || issue) && <p role="alert">{error || issue}</p>}
           <button
             className="primary"
-            disabled={!source?.permissions.includes("archive") || busy}
+            disabled={
+              !source?.permissions.includes("archive") ||
+              (!!source.valid_until &&
+                Date.parse(source.valid_until) <= Date.now()) ||
+              busy
+            }
           >
             Запустить импорт
           </button>
@@ -741,7 +748,33 @@ export function ImportPage() {
                 <br />
                 Исключить · {source.rules.exclude.join(", ") || "нет"}
               </p>
-              {!source.permissions.includes("archive") && (
+              <p>
+                Типы · {source.rules.kinds.join(", ") || "все"}
+                <br />
+                Даты · {source.rules.since || "без начала"} —{" "}
+                {source.rules.through || "без конца"}
+                <br />
+                Язык ·{" "}
+                {source.rules.language === "all"
+                  ? "любой"
+                  : source.rules.language +
+                    " · неизвестный " +
+                    source.rules.unknown}
+                <br />
+                Пересылки · {source.rules.forwards ? "да" : "нет"} · Обогащение
+                · {source.rules.enrich ? "да" : "нет"}
+              </p>
+              {Object.values(source.effective).includes("blocked_by_grant") && (
+                <small>
+                  Ограничения допуска имеют приоритет над настройками анализа.
+                </small>
+              )}
+              {source.valid_until && (
+                <p>Допуск до {date(source.valid_until)}</p>
+              )}
+              {(!source.permissions.includes("archive") ||
+                (!!source.valid_until &&
+                  Date.parse(source.valid_until) <= Date.now())) && (
                 <strong>Нет допуска к архивированию</strong>
               )}
             </>

@@ -19,7 +19,10 @@ from .local import ROOT, read_key
 async def collect(pool):
     while True:
         try:
+            from .storage import cleanup
+
             await asyncio.to_thread(metrics.sample, pool)
+            await asyncio.to_thread(cleanup, pool)
         except Exception as exc:  # noqa: BLE001 - isolate collector from API
             logging.getLogger(__name__).warning("Сборщик приостановлен (%s)", type(exc).__name__)
         await asyncio.sleep(60 - time.time() % 60)
@@ -145,6 +148,9 @@ def create_app(local, monitor=True):
     from .sources import router
 
     app.include_router(router)
+    from .storage import router as files
+
+    app.include_router(files)
     if (ROOT / "web/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "web/dist", html=True))
     return app

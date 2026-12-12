@@ -52,6 +52,7 @@ function Login({ enter }: { enter: (s: Session) => void }) {
 }
 
 import { Sources, ImportPage } from "./Sources";
+import { Storage } from "./Storage";
 import { Queue } from "./Queue";
 function App() {
   const [session, set] = useState<Session | null>();
@@ -74,6 +75,7 @@ function App() {
       sources: "Источники",
       import: "Импорт",
       queue: "Очередь",
+      storage: "Хранилище",
       telemetry: "Телеметрия",
     });
   const current = Object.hasOwn(pages, page) ? page : "archive";
@@ -118,10 +120,11 @@ function App() {
         <Login enter={set} />
       ) : (
         <main className="wrap">
-          {current === "archive" && <Archive />}
+          {current === "archive" && <Archive admin={admin} />}
           {current === "sources" && <Sources />}
           {current === "import" && <ImportPage />}
           {current === "queue" && <Queue />}
+          {current === "storage" && <Storage />}
           {current === "telemetry" && <Telemetry />}
         </main>
       )}

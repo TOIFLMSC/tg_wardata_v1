@@ -34,6 +34,18 @@ def test_channel_search(page, pool):
         assert row["handle"] == "channel_987" and row["spec"]["end"] == "2025-01-31"
 
 
+def test_storage(page):
+    page.get_by_role("link", name="Хранилище").click()
+    expect(page.get_by_text("Мало данных", exact=False)).to_be_visible()
+    page.get_by_label("Горизонт").select_option("30")
+    page.get_by_label("Свой темп", exact=False).fill("1")
+    expect(page.get_by_text("Через 30 дн.", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Рассчитать без удаления").click()
+    expect(page.get_by_text("Можно освободить", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Подтвердить правила").click()
+    expect(page.get_by_text("Автоочистка выключена", exact=False)).to_be_visible()
+
+
 def test_create_edit(page):
     page.get_by_role("link", name="Источники").click()
     page.get_by_label("Тип источника").select_option("synthetic")
@@ -46,6 +58,9 @@ def test_create_edit(page):
     page.get_by_label("Аудио", exact=True).first.uncheck()
     page.get_by_text("Сохранить правила").click()
     expect(page.get_by_text("Правила № 2", exact=False)).to_be_visible()
+    page.get_by_label("Опрос, секунд").fill("600")
+    page.get_by_text("Сохранить правила").click()
+    expect(page.get_by_text("Правила № 3", exact=False)).to_be_visible()
     page.get_by_role("link", name="Импорт").click()
     selector = page.get_by_role("combobox", name="Канал")
     selector.fill("city")

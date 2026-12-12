@@ -9,6 +9,23 @@ from wardata.rules import Import
 from wardata.sources import launch
 
 
+def test_empty_first_poll_and_late_album(pool):
+    from wardata.archive import Part, Record
+    from wardata.reader import apply_page
+
+    with pool.connection() as db:
+        sid = db.execute("""INSERT INTO sources(origin,external_id,title,permissions,paused)
+        VALUES('synthetic','test','Test','{read,archive}',false) RETURNING id""").fetchone()["id"]
+        spec = Import(source_id=sid, mode="live", version=1)
+        apply_page(db, launch(db, spec, "first"), [], True)
+        rows = list(synthetic())[:25]
+        apply_page(db, launch(db, spec, "next"), rows, True)
+        assert db.execute("SELECT count(*) n FROM posts").fetchone()["n"] == 25
+        first = rows[0]
+        extra = Part(id=1051, date=first.parts[0].date, text="Вторая часть")
+        assert ingest(db, sid, Record(key=first.key, parts=[*first.parts, extra]))[1] == "edited"
+
+
 def test_public_access(monkeypatch):
     from wardata.reader import types
 

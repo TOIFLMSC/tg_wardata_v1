@@ -105,6 +105,15 @@ def create(data: Create, user: Admin, db: DB):
         ),
     ).fetchone()
     if not source:
+        renamed = db.execute(
+            """UPDATE sources SET handle=%s,title=%s,version=version+1
+            WHERE external_id=%s AND origin='telegram' AND NOT revoked AND handle<>%s
+            AND %s='telegram' RETURNING *""",
+            (row["handle"], row["title"], row["external_id"], row["handle"], row["origin"]),
+        ).fetchone()
+        if renamed:
+            audit(db, user, "rename", renamed["id"])
+            return present(renamed)
         raise HTTPException(409, "Такой ID уже зарегистрирован")
     db.execute(
         "INSERT INTO rule_history(source_id,version,rules) VALUES(%s,1,%s)", (source["id"], rule)
@@ -162,6 +171,8 @@ def grant(sid: int, data: Grant, user: Admin, db: DB):
     source = get_source(db, sid)
     if (
         source["basis"]
+        or len(data.basis.strip()) < 8
+        or len(data.withdrawal.strip()) < 3
         or data.valid_until <= datetime.now(UTC)
         or "archive" not in data.permissions
     ):
@@ -283,6 +294,23 @@ def action(rid: int, data: Action, user: Admin, db: DB):
     ).rowcount:
         raise HTTPException(409, "Задание уже изменилось")
     return load(rid, user, db)
+
+
+@router.post("/jobs/{jid}/retry")
+def retry(jid: int, user: Admin, db: DB):
+    row = db.execute(
+        """UPDATE jobs SET status='pending',available_at=now(),finished_at=NULL,reason=NULL
+        WHERE id=%s AND status IN ('failed','blocked') RETURNING *""",
+        (jid,),
+    ).fetchone()
+    if not row:
+        raise HTTPException(409, "Повтор недоступен")
+    if row["kind"] == "download":
+        db.execute(
+            "UPDATE assets SET state='pending',reason=NULL WHERE id=%s", (row["payload"]["asset"],)
+        )
+    audit(db, user, "retry", jid)
+    return {"ok": True}
 
 
 @router.get("/jobs")

@@ -151,6 +151,18 @@ export function Queue() {
             {label(j.status)} · {num(+j.age)} с
             <small>
               {j.reason} {j.status === "pending" && date(j.available_at)}
+              {["failed", "blocked"].includes(j.status) && (
+                <button
+                  onClick={() =>
+                    api("jobs/" + j.id + "/retry", {}).then(
+                      () => set((n) => n + 1),
+                      (e) => fail(e.message),
+                    )
+                  }
+                >
+                  Повторить
+                </button>
+              )}
             </small>
           </div>
         </div>

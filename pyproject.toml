@@ -12,6 +12,9 @@ dependencies = [
   "tzdata",
   "telethon>=1.40,<2",
   "httpx2>=2.18.1",
+  "pillow>=11.3",
+  "numpy>=2.2",
+  "python-multipart>=0.0.20",
 ]
 
 [dependency-groups]

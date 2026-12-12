@@ -133,7 +133,7 @@ def next_run(db, origins):
         WHERE i.status='pending' AND i.available_at<=now() AND s.origin=ANY(%s)
         AND (mode!='live' OR NOT paused) AND NOT revoked
         AND NOT EXISTS(SELECT 1 FROM throttle WHERE key=s.origin AND until_at>now())
-        ORDER BY mode='live' DESC,updated,id LIMIT 1""",
+        ORDER BY updated,id LIMIT 1""",
         (origins,),
     ).fetchone()
     if not run:
@@ -181,7 +181,7 @@ def apply_page(db, run, records, exhausted):
     tomorrow = False
     limit = Rule.model_validate(source["rules"]).daily
     today = db.execute(
-        """SELECT count(*) n FROM deliveries WHERE source_id=%s AND observed>=
+        """SELECT count(*) n FROM deliveries WHERE source_id=%s AND NOT (mode='live' AND outcome='duplicate') AND observed>=
         date_trunc('day',now(),'Europe/Moscow')""",
         (sid,),
     ).fetchone()["n"]
@@ -191,7 +191,17 @@ def apply_page(db, run, records, exhausted):
             upper = max(ids)
         if max(ids) > upper:
             continue
-        if today >= limit:
+        overlap = spec.mode == "live" and source["checked"] and max(ids) <= run["lower_id"]
+        if (
+            overlap
+            and not db.execute(
+                "SELECT id FROM posts WHERE source_id=%s AND external_key=%s", (sid, record.key)
+            ).fetchone()
+        ):
+            done = True
+            reason = "head"
+            break
+        if today >= limit and not overlap:
             tomorrow = True
             done = False
             reason = "daily_limit"
@@ -216,7 +226,7 @@ def apply_page(db, run, records, exhausted):
             ).fetchone()["current_revision"]
             accepted += 1
         counts[decision] += 1
-        today += 1
+        today += int(not overlap or decision != "duplicate")
         db.execute(
             "INSERT INTO deliveries(source_id,mode,outcome,parts,revision) VALUES(%s,%s,%s,%s,%s)",
             (sid, spec.mode, decision, len(ids), revision),
@@ -226,7 +236,7 @@ def apply_page(db, run, records, exhausted):
             reason = "count"
             break
         # Subsequent sweeps reread an overlap for edits.
-        if spec.mode == "live" and (not run["lower_id"] or max(ids) <= run["lower_id"]):
+        if spec.mode == "live" and (source["checked"] is None or overlap):
             counts["overlap"] += 1
             if counts["overlap"] >= (20 if run["lower_id"] else 1):
                 done = True
@@ -347,6 +357,37 @@ def mark_removed(db, external_id, ids):
         )
 
 
+def apply_edit(db, channel_id, msg):
+    if msg.noforwards or not msg.edit_date:
+        return
+    source = db.execute(
+        """SELECT * FROM sources WHERE origin='telegram' AND external_id=%s
+        AND NOT paused AND NOT revoked FOR UPDATE""",
+        (str(channel_id),),
+    ).fetchone()
+    if not source or not allowed(source, "archive"):
+        return
+    key = f"a{msg.grouped_id}" if msg.grouped_id else f"m{msg.id}"
+    row = db.execute(
+        """SELECT r.parts FROM posts p JOIN revisions r ON r.id=p.current_revision
+        WHERE p.source_id=%s AND p.external_key=%s""",
+        (source["id"], key),
+    ).fetchone()
+    if row and any(p["id"] == msg.id for p in row["parts"]):
+        record = Record(
+            key=key,
+            parts=[telegram_part(msg) if p["id"] == msg.id else Part(**p) for p in row["parts"]],
+            forwarded=bool(msg.fwd_from),
+        )
+        if Rule.model_validate(source["rules"]).decide(record) == "accept":
+            pid, outcome = ingest(db, source["id"], record)
+            db.execute(
+                """INSERT INTO deliveries(source_id,mode,outcome,parts,revision)
+                SELECT source_id,'live',%s,%s,current_revision FROM posts WHERE id=%s""",
+                (outcome, len(record.parts), pid),
+            )
+
+
 def register_updates(client, pool):
     @client.on(
         events.Raw(
@@ -365,6 +406,8 @@ def register_updates(client, pool):
             else:
                 channel_id = getattr(update.message.peer_id, "channel_id", None)
                 if channel_id:
+                    if isinstance(update, types.UpdateEditChannelMessage):
+                        apply_edit(db, channel_id, update.message)
                     db.execute(
                         """UPDATE sources SET next_check=now() WHERE origin='telegram'
                         AND external_id=%s AND NOT paused AND NOT revoked""",
@@ -384,6 +427,7 @@ def run_reader(local, telegram=False):
                 os.environ["TG_API_HASH"],
                 flood_sleep_threshold=0,
                 request_retries=0,
+                raise_last_call_error=True,
                 receive_updates=True,
             )
             register_updates(client, pool)
@@ -391,7 +435,11 @@ def run_reader(local, telegram=False):
         try:
             while True:
                 lock.execute("SELECT 1")
+                from .media import receive
+
                 worked = read_once(pool, client)
+                if client:
+                    receive(pool, client)
                 if client:
                     import asyncio
 

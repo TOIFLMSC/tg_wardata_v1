@@ -173,6 +173,9 @@ def test_revoke_backup(client, local, pool, tmp_path):
             login(other, restored)
             hits = other.post("/v1/search", json={}).json()["hits"]
             assert [r["source_id"] for r in hits] == [two["id"]]
+            original = journal.read_text("ascii")
+            journal.write_text(original.replace("one_demo", "two_demo"), encoding="ascii")
+            assert other.post("/v1/search", json={}).status_code == 503
             journal.write_bytes(b"")
             assert other.post("/v1/search", json={}).status_code == 503
     finally:

@@ -22,7 +22,10 @@ def verify(local, db, replay=False):
             raise ValueError
         prev = ""
         for index, line in enumerate(lines, 1):
-            number, origin, external, previous = json.loads(line)
+            payload, check = json.loads(line)
+            if digest(payload) != check:
+                raise ValueError
+            number, origin, external, previous = json.loads(payload)
             if number != index or prev != previous:
                 raise ValueError
             prev = digest(line)
@@ -42,6 +45,10 @@ def purge(db, origin, external, number, checksum):
         (origin, external),
     ).fetchone()
     if source:
+        db.execute(
+            "UPDATE blobs SET state='pending_delete' WHERE source_id=%s AND state='present'",
+            (source["id"],),
+        )
         for table in ["jobs", "imports", "posts", "deliveries", "rule_history"]:
             db.execute(f"DELETE FROM {table} WHERE source_id=%s", (source["id"],))
     db.execute("UPDATE settings SET epoch=%s,ledger_hash=%s", (number, checksum))
@@ -52,7 +59,8 @@ def revoke(db, source):
     row = db.execute("SELECT * FROM settings FOR UPDATE").fetchone()
     verify(db.local, db)
     event = [row["epoch"] + 1, source["origin"], source["external_id"], row["ledger_hash"]]
-    line = json.dumps(event, separators=(",", ":"))
+    payload = json.dumps(event, separators=(",", ":"))
+    line = json.dumps([payload, digest(payload)], separators=(",", ":"))
     with (db.local.home / "revocations").open("a", encoding="ascii", newline="\n") as journal:
         journal.write(line + "\n")
         journal.flush()

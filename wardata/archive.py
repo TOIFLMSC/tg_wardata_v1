@@ -42,7 +42,7 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
     published = min(p.date for p in parts)
     version = max(p.edited or p.date for p in parts)
     post = db.execute(
-        """SELECT p.*,r.digest FROM posts p JOIN revisions r
+        """SELECT p.*,r.digest,r.parts FROM posts p JOIN revisions r
        ON r.id=p.current_revision WHERE source_id=%s AND external_key=%s FOR UPDATE OF p""",
         (source_id, record.key),
     ).fetchone()
@@ -53,7 +53,8 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
         if digest == post["digest"]:
             db.execute("UPDATE posts SET source_version=%s WHERE id=%s", (version, pid))
             return pid, "duplicate"
-        if version == post["source_version"]:
+        extends = len(data) > len(post["parts"]) and all(p in data for p in post["parts"])
+        if version == post["source_version"] and not extends:
             return pid, "conflict"
     else:
         pid = db.execute(
@@ -84,6 +85,9 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
         "UPDATE posts SET current_revision=%s,source_version=%s,published_at=%s WHERE id=%s",
         (revision, version, published, pid),
     )
+    from .media import register
+
+    register(db, source, revision, parts, mode)
     from .rules import Rule, stages
 
     rule = Rule.model_validate(source["rules"])
@@ -145,6 +149,13 @@ def detail(db, user, pid, revision=None):
     ).fetchone()
     if not post:
         raise HTTPException(404, "Публикация недоступна")
+    post["assets"] = db.execute(
+        """SELECT a.id,a.part,a.kind,a.expected,a.state,a.reason,a.pinned,
+        a.metadata,a.compression,a.thumb IS NOT NULL has_thumb,b.mime,b.size,b.sha,
+        o.sha original_sha,o.state original_state FROM assets a LEFT JOIN blobs b ON b.id=a.active
+        LEFT JOIN blobs o ON o.id=a.original WHERE a.revision=%s ORDER BY a.part""",
+        (post["revision"],),
+    ).fetchall()
     return post
 
 

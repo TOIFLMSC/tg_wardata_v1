@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import shutil
 
 from psycopg import connect
 
@@ -44,6 +45,17 @@ def backup(local, path):
             env=credentials(local),
         )
         manifest = {"archive.dump": checksum(path / "archive.dump")}
+        from .media import blob_path
+
+        for blob in db.execute("SELECT source_id,sha FROM blobs WHERE state='present'"):
+            file = blob_path(local, blob["source_id"], blob["sha"])
+            relative = file.relative_to(local.home).as_posix()
+            target = path / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(file, target)
+            if checksum(target) != blob["sha"]:
+                raise ValueError("Повреждён файл архива")
+            manifest[relative] = blob["sha"]
         (path / "manifest.json").write_text(json.dumps(manifest), encoding="ascii")
 
 
@@ -84,5 +96,16 @@ def restore(local, path):
 
     with connect(**local.options()) as db:
         verify(local, db, replay=True)
+        from .media import blob_path
+
+        for blob in db.execute("SELECT source_id,sha FROM blobs WHERE state='present'"):
+            file = blob_path(local, blob["source_id"], blob["sha"])
+            relative = file.relative_to(local.home).as_posix()
+            if manifest.get(relative) != blob["sha"]:
+                raise ValueError("Нет объекта в манифесте")
+            file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path / relative, file)
+            if checksum(file) != blob["sha"]:
+                raise ValueError("Повреждён объект")
     with connect(**local.options()) as db:
         ledger(local, db)
