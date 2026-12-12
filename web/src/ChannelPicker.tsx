@@ -162,6 +162,7 @@ function Folders({
 
 export function ChannelPicker({
   draft,
+  draftMedia,
   close,
   manual,
   complete,
@@ -169,7 +170,8 @@ export function ChannelPicker({
   change,
 }: {
   close: () => void;
-  manual: (chosen: string[]) => void;
+  manual: (chosen: string[], media: boolean) => void;
+  draftMedia: boolean;
   draft: string[];
   complete: (result: Selection) => void;
   analysis: Flags;
@@ -181,6 +183,7 @@ export function ChannelPicker({
   const [list, setList] = useState<List>();
   const [attempt, refresh] = useState(0);
   const [error, fail] = useState("");
+  const [saveMedia, setMedia] = useState(draftMedia);
   const [pending, save] = useState(false);
   const [folder, setFolder] = useState("");
   const [text, query] = useState("");
@@ -276,6 +279,8 @@ export function ChannelPicker({
           version: list.version,
           ids: chosen.map((c) => c.external_id),
           media_analysis: analysis,
+          start: true,
+          save_media: saveMedia,
         }),
       );
     } catch (e) {
@@ -322,7 +327,10 @@ export function ChannelPicker({
         >
           Обновить
         </button>
-        <button disabled={pending} onClick={() => manual([...picked])}>
+        <button
+          disabled={pending}
+          onClick={() => manual([...picked], saveMedia)}
+        >
           По ссылке
         </button>
       </div>
@@ -430,23 +438,37 @@ export function ChannelPicker({
           )}
           <div className="catalog-actions">
             <fieldset disabled={pending}>
-              <legend>Анализ моделями</legend>
-              {(["photo", "video", "audio"] as const).map((key, i) => (
-                <label key={key}>
-                  <input
-                    type="checkbox"
-                    checked={analysis[key]}
-                    onChange={(e) =>
-                      change({ ...analysis, [key]: e.target.checked })
-                    }
-                  />
-                  {["Фото", "Видео", "Аудио"][i]}
-                </label>
-              ))}
+              <legend>Локальный архив</legend>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={saveMedia}
+                  onChange={(e) => setMedia(e.target.checked)}
+                />
+                Сохранять вложения
+              </label>
             </fieldset>
+            {saveMedia && (
+              <fieldset disabled={pending}>
+                <legend>Анализ моделями</legend>
+                {(["photo", "video", "audio"] as const).map((key, i) => (
+                  <label key={key}>
+                    <input
+                      type="checkbox"
+                      checked={analysis[key]}
+                      onChange={(e) =>
+                        change({ ...analysis, [key]: e.target.checked })
+                      }
+                    />
+                    {["Фото", "Видео", "Аудио"][i]}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             <button
               disabled={!chosen.length || pending}
               className="primary"
+              aria-describedby="catalog-collection"
               onClick={submit}
             >
               {pending
@@ -455,8 +477,10 @@ export function ChannelPicker({
                   (chosen.length ? " · " + chosen.length : "")}
             </button>
           </div>
-          <small>
-            Сбор выключен до регистрации допуска для каждого канала.
+          <small id="catalog-collection">
+            После добавления начнём собирать{" "}
+            {saveMedia ? "тексты и вложения" : "только тексты и подписи"}.
+            Правила каждого канала можно изменить в его карточке.
           </small>
         </>
       )}

@@ -22,7 +22,7 @@ def test_channel_search(page, pool):
     selector.fill("@CHANNEL_987")
     selector.press("Enter")
     expect(selector).to_have_value("Музей · @channel_987")
-    expect(page.get_by_text("Фото запрещено допуском", exact=False)).to_be_visible()
+    expect(page.get_by_text("Фото недоступно", exact=False)).to_be_visible()
     expect(page.get_by_text("Без сохранения вложений", exact=False)).to_be_visible()
     page.get_by_label("Какие публикации читать").select_option("dates")
     page.locator("input[type=date]").first.fill("2025-01-01")

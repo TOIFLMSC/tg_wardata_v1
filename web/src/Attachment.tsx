@@ -39,10 +39,11 @@ export function Attachment({
             compressed: "Сжатая копия",
             preview: "Только превью",
             pending: "Ожидает загрузки",
-            blocked_by_grant: "Нет допуска",
+            blocked_by_grant: "Загрузка недоступна",
+            skipped_by_rule: "Загрузка отключена в настройках канала",
           } as Record<string, string>
         )[item.state] || "Не загружено"}{" "}
-        {item.reason}
+        {item.reason !== "policy" && item.reason}
       </figcaption>
       {item.has_thumb && (
         <img src={url + "?thumbnail=true"} alt={"Превью вложения " + item.id} />

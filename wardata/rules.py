@@ -2,8 +2,9 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
+from fastapi import HTTPException
 from psycopg.types.json import Jsonb
-from pydantic import Field, StrictBool, model_validator
+from pydantic import Field, StrictBool, ValidationError, model_validator
 
 from .access import allowed
 from .archive import Record, Strict
@@ -18,6 +19,10 @@ class Analysis(Strict):
 
 
 class Rule(Strict):
+    save_media: StrictBool = False
+    send_openai: StrictBool = False
+    zarya: StrictBool = False
+    share_reader: StrictBool = False
     media_analysis: Analysis = Analysis(photo=True, video=True, audio=True)
     include: list[str] = Field(default_factory=list, max_length=100)
     exclude: list[str] = Field(default_factory=list, max_length=100)
@@ -34,6 +39,8 @@ class Rule(Strict):
 
     @model_validator(mode="after")
     def bounds(self):
+        if self.zarya and not self.send_openai:
+            raise ValueError("Для брифов Зари включите передачу в OpenAI")
         if self.since and self.through and self.since > self.through:
             raise ValueError("Дата окончания раньше начала")
         if any(
@@ -64,6 +71,37 @@ class Rule(Strict):
         return "accept"
 
 
+def local_settings(source):
+    return (
+        source["origin"] == "telegram"
+        and not source["revoked"]
+        and not source["basis"]
+        and source["valid_until"] is None
+        and (not source["permissions"] or source["managed_collection"])
+    )
+
+
+def permissions(rule):
+    result = ["archive", "read"]
+    if rule.save_media:
+        result.append("media")
+    if rule.save_media or rule.send_openai:
+        result.extend(["model", "embedding"])
+    if rule.send_openai:
+        result.append("openai")
+    if rule.zarya:
+        result.append("brief")
+    return result
+
+
+def text_only(source, snapshot=None):
+    if not local_settings(source):
+        return False
+    return not allowed(source, "media") or (
+        snapshot is not None and not snapshot["rules"].get("save_media")
+    )
+
+
 def stages(source, rule):
     flags = rule.media_analysis
     result = {}
@@ -90,7 +128,13 @@ def stages(source, rule):
 
 def update_rules(db, source, changes):
     old = Rule.model_validate(source["rules"])
-    updated = Rule.model_validate(old.model_dump() | changes.model_dump(exclude_unset=True))
+    patch = changes.model_dump(exclude_unset=True)
+    if patch.get("send_openai") is False:
+        patch["zarya"] = False
+    try:
+        updated = Rule.model_validate(old.model_dump() | patch)
+    except ValidationError as error:
+        raise HTTPException(422, "Проверьте сочетание настроек канала") from error
     data = Jsonb(updated.model_dump(mode="json"))
     version = source["version"] + 1
     db.execute(
@@ -98,14 +142,60 @@ def update_rules(db, source, changes):
         (source["id"], version, data),
     )
     db.execute("UPDATE sources SET version=%s,rules=%s WHERE id=%s", (version, data, source["id"]))
+    stop_media = stop_external = False
+    if local_settings(source) and allowed(source, "archive"):
+        flags = permissions(updated)
+        readers = [r for r in source["readers"] if updated.zarya and r.startswith("zarya:")]
+        if updated.share_reader:
+            readers.append("reader")
+        db.execute(
+            "UPDATE sources SET permissions=%s,readers=%s WHERE id=%s",
+            (flags, readers, source["id"]),
+        )
+        removed = set(source["readers"]) - set(readers)
+        if removed:
+            db.execute(
+                """UPDATE selections SET state='cancelled' WHERE %s=ANY(source_ids)
+                   AND state IN ('ready','partial')
+                   AND regexp_replace(owner_name,'^[^:]+:|:[0-9]+$', '', 'g')=ANY(%s)""",
+                (source["id"], list(removed)),
+            )
+        stop_media = old.save_media and not updated.save_media
+        stop_external = old.send_openai and not updated.send_openai
+        source = source | {"permissions": flags}
     disabled = [
         name for name, state in stages(source, updated).items() if state == "skipped_by_rule"
     ]
-    db.execute(
-        """UPDATE jobs SET status='skipped_by_rule',finished_at=now(),reason='policy'
-        WHERE source_id=%s AND status IN ('pending','running') AND payload->>'stage'=ANY(%s)""",
-        (source["id"], disabled),
-    )
+    # Keep the lease during an outstanding charge. The worker must account
+    # for the response (including a timeout) before finishing that attempt.
+    if disabled or stop_media or stop_external:
+        db.execute(
+            """WITH stopped AS (
+                UPDATE jobs j SET reason='policy',
+                    status=CASE WHEN status='running' AND EXISTS (
+                        SELECT 1 FROM usage u WHERE u.job=j.id AND u.status IN ('sending','unknown')
+                    ) THEN 'running' ELSE 'skipped_by_rule' END
+                WHERE source_id=%s AND status IN ('pending','running') AND (
+                   payload->>'stage'=ANY(%s)
+                   OR (%s AND payload->>'asset' IS NOT NULL)
+                   OR (%s AND kind='enrich' AND payload->>'stage' NOT IN ('compress','preview')
+                      AND (payload->>'model')::bigint IN
+                         (SELECT id FROM model_versions WHERE provider='openai')))
+                RETURNING id, fence, status, kind, payload
+            ), closed AS (
+                UPDATE attempts a SET finished=now(),result='policy' FROM stopped s
+                WHERE s.status='skipped_by_rule' AND a.job_id=s.id AND a.fence=s.fence
+            )
+            UPDATE assets SET state='skipped_by_rule',reason='policy'
+            WHERE state='pending' AND id IN (
+              SELECT (payload->>'asset')::bigint FROM stopped WHERE kind='download')""",
+            (source["id"], disabled, stop_media, stop_external),
+        )
+        db.execute(
+            """UPDATE jobs SET finished_at=now(),lease_until=NULL
+            WHERE source_id=%s AND status='skipped_by_rule' AND finished_at IS NULL""",
+            (source["id"],),
+        )
     return updated
 
 

@@ -29,6 +29,14 @@ class Record(Strict):
     parts: list[Part] = Field(min_length=1, max_length=100)
 
 
+def without_files(parts):
+    # Keep only the type so captions remain searchable. Never keep a remote file ID.
+    return [
+        p | {"media": {"kind": p["media"]["kind"], "omitted": True}} if p["media"] else p
+        for p in parts
+    ]
+
+
 def ingest(db, source_id, record, mode="live", snapshot=None):
     source = db.execute("SELECT * FROM sources WHERE id=%s FOR UPDATE", (source_id,)).fetchone()
     if not source or not allowed(source, "archive"):
@@ -36,8 +44,13 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
     from .capacity import require_space
 
     require_space(db, 8 * len(record.model_dump_json().encode()))
+    from .rules import text_only
+
     parts = sorted(record.parts, key=lambda x: x.id)
+    omit = text_only(source, snapshot)
     data = [p.model_dump(mode="json", exclude={"edited"}) for p in parts]
+    if omit:
+        data = without_files(data)
     digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     published = min(p.date for p in parts)
     version = max(p.edited or p.date for p in parts)
@@ -50,11 +63,35 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
         pid = post["id"]
         if version < post["source_version"] or post["removed_at"]:
             return pid, "stale"
-        if digest == post["digest"]:
+        previous = post["parts"]
+        same = digest == post["digest"] or (omit and data == without_files(previous))
+        # Only a new explicit import may recover downloads cancelled by policy.
+        recover = (
+            same
+            and not omit
+            and mode in {"latest", "dates"}
+            and db.execute(
+                "SELECT id FROM assets WHERE revision=%s AND state='skipped_by_rule' LIMIT 1",
+                (post["current_revision"],),
+            ).fetchone()
+        )
+        if same and not recover:
             db.execute("UPDATE posts SET source_version=%s WHERE id=%s", (version, pid))
             return pid, "duplicate"
-        extends = len(data) > len(post["parts"]) and all(p in data for p in post["parts"])
-        if version == post["source_version"] and not extends:
+        # A deliberate reimport with files may complete an unchanged text-only post.
+        if not omit and any((p["media"] or {}).get("omitted") for p in previous):
+            stripped = without_files(data)
+            extends = all(p in data or p in stripped for p in previous)
+            if (
+                mode == "live"
+                and extends
+                and len(data) == len(previous)
+                and version == post["source_version"]
+            ):
+                return pid, "duplicate"
+        else:
+            extends = len(data) > len(previous) and all(p in data for p in previous)
+        if version == post["source_version"] and not extends and not recover:
             return pid, "conflict"
     else:
         pid = db.execute(
@@ -90,7 +127,8 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
     )
     from .media import register
 
-    register(db, source, revision, parts, mode)
+    if not omit:
+        register(db, source, revision, parts, mode)
     from .rules import Rule, stages
 
     rule = Rule.model_validate(source["rules"])
@@ -113,7 +151,7 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
     )
     from .pipeline import plan
 
-    plan(db, source, revision, effective)
+    plan(db, source, revision, effective, original=initial)
     return pid, "edited" if post else "new"
 
 

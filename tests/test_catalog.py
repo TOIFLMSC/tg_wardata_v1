@@ -205,6 +205,8 @@ def test_select_channels(populated, page, pool):
     search.fill("@CHANNEL_3")
     expect(tiles).to_have_count(1)
     tiles.first.press("Enter")
+    expect(panel.get_by_label("Сохранять вложения")).not_to_be_checked()
+    panel.get_by_label("Сохранять вложения").check()
     panel.get_by_role("button", name="По ссылке").click()
     expect(page.get_by_label("Тип источника")).to_have_value("telegram")
     page.get_by_text("Вернуться к выбору · 1").click()
@@ -214,6 +216,7 @@ def test_select_channels(populated, page, pool):
     panel.get_by_role("checkbox", name="Все доступные каналы папки «Новости»").check()
     expect(panel.get_by_text("Выбрано 4 · лимит 200")).to_be_visible()
     panel.get_by_role("button", name="Убрать Канал 5", exact=False).click()
+    expect(panel.get_by_label("Сохранять вложения")).to_be_checked()
     panel.get_by_label("Видео", exact=True).uncheck()
 
     def during_add(route):
@@ -230,8 +233,13 @@ def test_select_channels(populated, page, pool):
         rows = db.execute("SELECT * FROM sources WHERE origin='telegram'").fetchall()
         assert {r["external_id"] for r in rows} == {"1", "2", "3"}
         assert all(r["rules"]["media_analysis"] == FLAGS for r in rows)
+        assert all(
+            not r["paused"] and "media" in r["permissions"] and "openai" not in r["permissions"]
+            for r in rows
+        )
     opener.click()
     expect(panel.get_by_text("Уже добавлен")).to_have_count(3)
+    expect(panel.get_by_label("Сохранять вложения")).not_to_be_checked()
     panel.get_by_role("button", name="По ссылке").click()
     expect(page.get_by_label("Имя или ссылка")).to_be_focused()
     opener.click()
@@ -291,3 +299,23 @@ def test_large_catalog_and_retry(populated, page):
     expect(panel.locator(".channel-tile")).to_have_count(1)
     panel.locator(".channel-tile").click()
     expect(panel.get_by_role("button", name="Добавить выбранные · 1")).to_be_enabled()
+
+
+def test_add_by_public_link(populated, page, pool):
+    page.get_by_role("link", name="Источники").click()
+    page.get_by_role("button", name="По ссылке", exact=True).click()
+    page.get_by_label("Имя или ссылка").fill("https://t.me/city_news")
+    expect(page.get_by_label("Сохранять вложения")).not_to_be_checked()
+    with page.expect_response("**/sources/preview"):
+        page.get_by_role("button", name="Проверить канал", exact=True).click()
+    with pool.connection() as db:
+        db.execute(
+            """UPDATE previews SET external_id='555',title='Новости города' WHERE handle='city_news'"""
+        )
+        assert not db.execute("SELECT id FROM sources WHERE origin='telegram'").fetchone()
+    page.get_by_role("button", name="Добавить и включить сбор").click()
+    expect(page.get_by_text("Остановить опрос")).to_be_visible()
+    with pool.connection() as db:
+        row = db.execute("SELECT * FROM sources WHERE origin='telegram'").fetchone()
+        assert not row["paused"] and row["permissions"] == ["archive", "read"]
+        assert row["readers"] == [] and not row["rules"]["save_media"]

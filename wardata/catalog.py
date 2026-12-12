@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import Field
+from pydantic import Field, StrictBool
 from telethon import errors, functions, types, utils
 
 from .api import DB, Admin
@@ -266,6 +266,8 @@ def catalog(data: Fetch, request: Request, user: Admin, db: DB):
 
 
 class Selection(Strict):
+    start: StrictBool = False
+    save_media: StrictBool = False
     version: UUID
     ids: list[str] = Field(min_length=1, max_length=200)
     media_analysis: Analysis
@@ -284,7 +286,13 @@ def add(data: Selection, request: Request, user: Admin, db: DB):
     added = []
     for key in sorted(set(data.ids)):
         source = register(
-            db, user, items[key] | {"origin": "telegram"}, data.media_analysis, skip_existing=True
+            db,
+            user,
+            items[key] | {"origin": "telegram"},
+            data.media_analysis,
+            skip_existing=True,
+            start=data.start,
+            save_media=data.save_media,
         )
         if source:
             added.append(source["id"])
