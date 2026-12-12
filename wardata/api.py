@@ -45,6 +45,8 @@ class Login(archive.Strict):
 
 
 def create_app(local, monitor=True):
+    from . import telegram_link
+
     pool = local.pool()
     sessions = {}
 
@@ -53,15 +55,20 @@ def create_app(local, monitor=True):
         with pool:
             if monitor:
                 task = asyncio.create_task(collect(pool))
-            yield
-            if monitor:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
+            try:
+                yield
+            finally:
+                await app.state.telegram.cancel()
+                if monitor:
+                    task.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await task
 
     app = FastAPI(lifespan=life, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.pool = pool
     app.state.local = local
+    app.state.telegram = telegram_link.Login(local.home)
+    app.include_router(telegram_link.router)
 
     @app.exception_handler(RequestValidationError)
     async def validation(request, exc):
@@ -123,7 +130,7 @@ def create_app(local, monitor=True):
                 "Cache-Control": "no-store",
                 "X-Content-Type-Options": "nosniff",
                 "Referrer-Policy": "no-referrer",
-                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; img-src 'self' blob:",
+                "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; img-src 'self' blob: data:",
             }
         )
         return response
@@ -152,8 +159,11 @@ def create_app(local, monitor=True):
         return {"role": data.role}
 
     @app.post("/v1/logout")
-    def logout(request: Request, response: Response):
-        sessions.pop(request.cookies.get("wd"), None)
+    async def logout(request: Request, response: Response):
+        cookie = request.cookies.get("wd")
+        if cookie and cookie in sessions:
+            sessions.pop(cookie, None)
+            await app.state.telegram.cancel(cookie)
         response.delete_cookie("wd")
 
     @app.get("/v1/me")

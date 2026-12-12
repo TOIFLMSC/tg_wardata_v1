@@ -419,6 +419,14 @@ def run_reader(local, telegram=False):
     with connect(**local.options(), autocommit=True) as lock, local.pool() as pool:
         if not lock.execute("SELECT pg_try_advisory_lock(782509) owned").fetchone()["owned"]:
             raise RuntimeError("Уже запущен процесс чтения")
+        from .telegram_link import MANUAL
+        from .telegram_reader import LinkedReader
+
+        manual = local.home / MANUAL
+        manual.unlink(missing_ok=True)
+        last_seen = 0
+
+        linked = LinkedReader(local.home, pool, register_updates)
         client = None
         if telegram:
             client = TelegramClient(
@@ -439,6 +447,11 @@ def run_reader(local, telegram=False):
                 lock.execute("SELECT 1")
                 from .media import receive
 
+                if not telegram:
+                    client = linked.poll()
+                elif client.is_connected() and time.monotonic() - last_seen >= 10:
+                    manual.touch()
+                    last_seen = time.monotonic()
                 worked = read_once(pool, client)
                 if client:
                     receive(pool, client)
@@ -449,5 +462,8 @@ def run_reader(local, telegram=False):
                 else:
                     time.sleep(0.1 if worked else 1)
         finally:
-            if client:
+            if not telegram:
+                linked.close()
+            elif client:
+                manual.unlink(missing_ok=True)
                 client.disconnect()
