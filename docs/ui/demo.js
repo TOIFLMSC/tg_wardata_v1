@@ -87,35 +87,114 @@ main.innerHTML=`<div class="between"><h1>Похожие изображения</
 <section class="block"><h2>Исходная афиша</h2>${poster()}<p>Городская афиша · 23 мая</p></section>
 <section class="block"><h2>Похожий сюжет</h2>${poster(true)}<p>Музей у моря · 24 мая</p><p>Совпадают композиция и надписи. Файлы различаются.</p>${link("search?id=4&day=24","Открыть публикацию")}</section></div>`
 }
-function sources(){
-main.innerHTML=`<div class="between"><h1>Источники</h1>${link("add","Добавить источник","button primary")}</div>
-<div class="grid"><section class="block"><h2>Каналы</h2>
-${channels.map((c,i)=>`<div class="item"><div><b>${c}</b><small>${records.filter(r=>r[0]===i).length} публикации в примере</small></div><div>${["Новые посты","На паузе","Новые посты"][i]}<small>${i===1?"История доступна":"Каждые 15 минут"}</small></div><a class="button" aria-label="Правила · ${c}" href="#sources?s=${i}">Правила</a></div>`).join("")}
-<details><summary>Когда сбор недоступен</summary>Если права не подтверждены или канал стал закрытым, сбор приостановлен. Уже полученные данные проходят повторную проверку допуска.</details></section>
-<aside class="block"><h2>${channels[selected]}</h2><p class="meta">Пример правила · Версия 3</p>
-${choice("poll","Проверять новые записи",["Каждые 15 минут","Каждый час","На паузе"])}
-<label>Исключить фразы<input id="exclude" value="реклама, промокод"></label>
-<label class="check"><input id="forward" type="checkbox" checked>Принимать пересылки</label>
-<label class="check"><input id="pin" type="checkbox">Закреплять все оригиналы</label>
-<button id="preview">Проверить правило</button><p class="note" hidden id="tested"></p>
-${link("import?s="+selected,"Разовый импорт →","")}</aside></div>`
-$("poll").selectedIndex=selected===1?2:0
-$("preview").onclick=()=>{
- const samples=["Новая выставка","Реклама каталога","Пересылка из музея"]
- const words=$("exclude").value.toLowerCase().split(",").map(x=>x.trim()).filter(Boolean)
- $("tested").hidden=false
- $("tested").textContent=samples.map((s,i)=>s+" — "+(words.some(w=>s.toLowerCase().includes(w))||i===2&&!$("forward").checked?"исключить":"принять")).join(". ")+". "+($("pin").checked?"Оригиналы защищены.":"Очистка по лимиту.")+" Изменения не сохраняются."
+const channelHandles=["@demo_afisha","@demo_north","@demo_museum"]
+const mediaOptions=[
+ ["photo","Фото","Описание изображений и распознавание надписей"],
+ ["video","Видео","Анализ сцен и текста в кадре"],
+ ["audio","Аудио","Расшифровка речи и голосовых сообщений"]
+]
+const sourceMedia=new Map()
+function mediaRules(id){
+ return sourceMedia.get(id)??{photo:true,video:true,audio:true}
 }
+function analysisSummary(flags){
+ const enabled=mediaOptions.filter(([key])=>flags[key]).map(([,label])=>label.toLowerCase())
+ return enabled.length?"Анализ медиа · "+enabled.join(", "):"Анализ медиа выключен"
+}
+function mediaSettings(flags){
+ return `<fieldset class="media-settings"><legend>Анализ медиа моделями</legend>
+ ${mediaOptions.map(([key,label,description])=>`<label class="media-option">
+ <input id="analyze-${key}" type="checkbox" aria-label="${label}" ${flags[key]?"checked":""} aria-describedby="hint-${key}">
+ <span><b>${label}</b><small aria-hidden="true" id="hint-${key}">${description}</small></span></label>`).join("")}
+ <p class="meta" id="speech" role="status"></p>
+ <div class="note"><b>Поиск похожих фото</b>
+ <p>SHA-256, перцептивный хеш (pHash) и визуальный эмбеддинг считаются отдельно, даже если анализ фото выключен. Для эмбеддинга используется отдельная модель.</p></div>
+ <small>Файлы сохраняются. Настройки текста и подписей остаются прежними.</small>
+ </fieldset>`
+}
+function readMedia(){
+ return Object.fromEntries(mediaOptions.map(([key])=>[key,$("analyze-"+key).checked]))
+}
+function bindMedia(changed){
+ function describe(){
+   const {audio,video}=readMedia()
+   $("speech").textContent=video&&audio?"Речь из видео тоже расшифровывается.":video?"Видео анализируется без звука.":"Звуковая дорожка видео не обрабатывается."
+ }
+ main.querySelector(".media-settings").onchange=()=>{describe();changed()}
+ describe()
+}
+function sources(){
+ const original=mediaRules(selected)
+ main.innerHTML=`<div class="between"><h1>Источники</h1>${link("add","Добавить источник","button primary")}</div>
+ <div class="grid"><section class="block"><h2>Каналы</h2>
+ ${channels.map((c,i)=>`<div class="item"><div><b>${c}</b><small>${i<3?records.filter(r=>r[0]===i).length+" публикации в примере":"Нет публикаций"}</small></div>
+ <div>${i===1?"На паузе":"Новые посты"}<small>${i===1?"История доступна":"Каждые 15 минут"}</small></div>
+ <a class="button" aria-label="Правила · ${c}" href="#sources?s=${i}" ${i===selected?'aria-current="true"':""}>Правила</a>
+ <small id="policy-${i}" class="policy">${analysisSummary(mediaRules(i))}</small></div>`).join("")}
+ <details><summary>Когда сбор недоступен</summary>Если права не подтверждены или канал стал закрытым, сбор приостановлен. Уже полученные данные проходят повторную проверку допуска.</details></section>
+ <aside class="block" id="source-settings" tabindex="-1"><h2>${channels[selected]}</h2><p class="meta">${channelHandles[selected]} · Изменения действуют до перезагрузки макета</p>
+ ${mediaSettings(original)}
+ <button class="primary" id="save-media" disabled>Сохранить настройки анализа</button>
+ <small role="status" id="media-state">Применяется к новым постам и импорту истории.</small>
+ <a id="open-import" href="#import?s=${selected}">Разовый импорт →</a>
+ <h3 class="line">Правила сбора</h3>
+ ${choice("poll","Проверять новые записи",["Каждые 15 минут","Каждый час","На паузе"])}
+ <label>Исключить фразы<input id="exclude" value="реклама, промокод"></label>
+ <label class="check"><input id="forward" type="checkbox" checked>Принимать пересылки</label>
+ <label class="check"><input id="pin" type="checkbox">Закреплять все оригиналы</label>
+ <button id="preview">Проверить правило</button><p class="note" hidden id="tested"></p></aside></div>`
+ bindMedia(()=>{
+   const draft=readMedia()
+   const dirty=mediaOptions.some(([key])=>draft[key]!==mediaRules(selected)[key])
+   $("save-media").disabled=!dirty
+   $("open-import").hidden=dirty
+   $("media-state").textContent=dirty?"Сохраните изменения перед импортом.":"Выбраны сохранённые настройки."
+ })
+ $("save-media").onclick=()=>{
+   const rules=readMedia()
+   sourceMedia.set(selected,rules)
+   $("policy-"+selected).textContent=analysisSummary(rules)
+   $("save-media").disabled=true
+   $("open-import").hidden=false
+   $("media-state").textContent="Сохранено в макете для этого канала. Архив не перерабатывается."
+ }
+ $("poll").selectedIndex=selected===1?2:0
+ $("preview").onclick=()=>{
+   const samples=["Новая выставка","Реклама каталога","Пересылка из музея"]
+   const words=$("exclude").value.toLowerCase().split(",").map(x=>x.trim()).filter(Boolean)
+   $("tested").hidden=false
+   $("tested").textContent=samples.map((s,i)=>s+" — "+(words.some(w=>s.toLowerCase().includes(w))||i===2&&!$("forward").checked?"исключить":"принять")).join(". ")+". "+($("pin").checked?"Оригиналы защищены.":"Очистка по лимиту.")+" Изменения правил сбора не сохраняются."
+ }
 }
 function add(){
-main.innerHTML=`<h1>Новый источник</h1><div class="grid"><div class="block">
-<label>Публичная ссылка или имя<input value="@demo_example" readonly></label>
-${choice("access","Основание для сбора",["Не проверено","Синтетический пример"])}
-<p class="note" id="status">Сбор недоступен. Требуется проверка прав на хранение, обработку и выдачу.</p>
-${link("sources","Вернуться к источникам")}</div><aside class="block"><h2>Проверка доступа</h2><p>В макете используются вымышленные каналы. Подключение сессии и запросы к Telegram отключены.</p></aside></div>`
-$("access").onchange=()=> $("status").textContent=$("access").selectedIndex?"Пример допускает локальный просмотр, разметку и выдачу Заре. Канал не добавлен.":"Сбор недоступен. Требуется проверка прав."
+ const id=channels.length
+ const handle="@demo_example"+(id===3?"":"_"+(id-2))
+ main.innerHTML=`<h1>Новый источник</h1><div class="grid"><div class="block">
+ <label>Публичная ссылка или имя<input value="${handle}" readonly></label>
+ ${choice("access","Основание для сбора",["Не проверено","Синтетический пример"])}
+ ${mediaSettings(mediaRules(id))}
+ <div class="actions"><button id="create-source" class="primary" disabled>Добавить в макет</button>${link("sources","Вернуться к источникам","")}</div>
+ </div><aside class="block"><h2>Проверка доступа</h2>
+ <p class="note" id="status" role="status"></p>
+ <p id="new-summary"></p>
+ <small>Для примера выберите синтетический источник. Канал и его настройки доступны до перезагрузки страницы. Обращений к Telegram и моделям нет.</small></aside></div>`
+ function preview(){
+   const allowed=$("access").selectedIndex===1
+   $("status").textContent=allowed?"Синтетический пример допускает разметку и поиск похожих фото.":"Сбор и индексация недоступны до проверки прав."
+   $("create-source").disabled=!allowed
+   $("new-summary").textContent=allowed?analysisSummary(readMedia()):""
+ }
+ bindMedia(preview)
+ $("access").onchange=preview
+ $("create-source").onclick=()=>{
+   if($("access").selectedIndex!==1||channels.length!==id)return
+   channels.push("Демо-канал "+(id-2))
+   channelHandles.push(handle)
+   sourceMedia.set(id,readMedia())
+   location.hash="sources?s="+id
+ }
+ preview()
 }
-const channelHandles=["@demo_afisha","@demo_north","@demo_museum"]
 function channelPicker(onChange){
  const input=$("chan"), list=$("channel-options"), toggle=$("channel-toggle")
  const handles=channelHandles
@@ -224,13 +303,13 @@ ${choice("kind","Какие публикации читать",["Последн�
 <div class="formgrid" id="dates" hidden><label>С<input type="date" id="from" value="2025-01-01" required></label><label>По включительно<input type="date" id="to" value="2025-01-31" required></label></div>
 <p class="meta">Время Москвы. Альбом считается одной публикацией. Уже сохранённые записи учитываются один раз.</p>
 <button class="primary">Показать в демо-очереди</button></form>
-<aside class="block"><h2>Перед запуском</h2><p class="note" id="review"></p><p>Все вложения · Сжатие после проверки качества. Действует общий лимит WarData.</p><p>История не меняет расписание новых постов. Повторы не создают копий.</p><small>Это пример. Ничего не будет загружено.</small></aside></div>`
+<aside class="block"><h2>Перед запуском</h2><p class="note" id="review"></p><p id="import-analysis"></p><p>Все вложения · Сжатие после проверки качества. Действует общий лимит WarData.</p><p>История не меняет расписание новых постов. Повторы не создают копий.</p><small>Это пример. Ничего не будет загружено.</small></aside></div>`
 function job(){
  const id=$("chan").dataset.channelId
  if(id===undefined)return null
  const date=k=>$(k).value.split("-").reverse().join(".")
  const scope=$("kind").selectedIndex===1?date("from")+" — "+date("to"):"Последние "+$("count").value
- return {id:Number(id),scope}
+ return {id:Number(id),scope,analysis:mediaRules(Number(id))}
 }
 channelPicker(review)
 function review(){
@@ -241,6 +320,7 @@ function review(){
  const entry=job()
  $("load").querySelector(".primary").disabled=!entry
  $("review").textContent=entry?jobText(entry):"Выберите канал из списка."
+ $("import-analysis").textContent=entry?analysisSummary(mediaRules(entry.id))+". Поиск похожих фото включён.":""
 }
 $("load").oninput=review
 $("load").onsubmit=e=>{e.preventDefault();sampleJob=job();location.hash="jobs"}
@@ -253,8 +333,25 @@ ${sampleJob?'<div class="item"><div id="sample"></div><div>Пример зада
 <div class="item"><div><b>Северный архив</b><small>Январь 2025 · История</small></div><div><b id="stage">На паузе</b><small>Прочитано 72 · Новых 54 · Повторных 18</small></div><button id="pause">Продолжить</button></div>
 <div class="item"><div><b>Музей у моря</b><small>Видео · Распознавание речи</small></div><div><b class="warn" id="error">Модель недоступна</b><small>Подпись сохранена и доступна в поиске</small></div><button id="retry">Повторить этап</button></div>
 <div class="item"><div><b>Городская афиша</b><small>Текст · Разметка</small></div><div>Завершено<small>2 из 2 обработано</small></div>${link("search?source=1&day=0&q=","К записям")}</div></section>`
-if(sampleJob){$("sample").textContent=jobText(sampleJob);$("remove").onclick=()=>{sampleJob=null;jobs()}}
+if(sampleJob){
+ const {id,analysis}=sampleJob
+ $("sample").textContent=jobText(sampleJob)
+ const atStart=document.createElement("small")
+ atStart.textContent="При отправке · "+analysisSummary(analysis)
+ $("sample").append(atStart)
+ if(mediaOptions.some(([key])=>analysis[key]!==mediaRules(id)[key])){
+   const current=document.createElement("small")
+   current.textContent="Сейчас в канале · "+analysisSummary(mediaRules(id))
+   $("sample").append(current)
+ }
+ $("remove").onclick=()=>{sampleJob=null;jobs()}
+}
 $("pause").onclick=()=>{let p=$("pause").textContent==="Продолжить";$("stage").textContent=p?"В очереди · Демо":"На паузе";$("pause").textContent=p?"Приостановить":"Продолжить"}
+const museum=mediaRules(2)
+if(!museum.video||!museum.audio){
+ $("retry").hidden=true
+ $("error").textContent="Расшифровка выключена в правилах канала"
+}
 $("retry").onclick=()=>{$("error").textContent="Повтор в очереди · Демо";$("retry").hidden=true}
 }
 function storage(){
@@ -331,7 +428,8 @@ main.addEventListener("click",event=>{
 function render(){
  const [page,query]=location.hash.slice(1).split("?")
  const params=new URLSearchParams(query)
- selected=[0,1,2].includes(Number(params.get("s")))?Number(params.get("s")):0
+ const requested=Number(params.get("s"))
+ selected=Number.isInteger(requested)&&requested>=0&&requested<channels.length?requested:0
  main.oninput=null
  main.className="wrap"
  const view=new Map([["telemetry",telemetry],["storage",storage],["sources",sources],["jobs",jobs],["search",archive],["import",imports],["add",add],["similar",similar]]).get(page)||archive
@@ -342,7 +440,10 @@ function render(){
  const restore=view===archive&&!params.has("id")&&readingPosition!==null
  window.scrollTo(0,restore?readingPosition:0)
  if(!params.has("id"))readingPosition=null
- if(location.hash)main.focus({preventScroll:true})
+ if(view===sources&&params.has("s")&&matchMedia("(max-width:940px)").matches){
+   $("source-settings").focus({preventScroll:true})
+   $("source-settings").scrollIntoView({block:"start"})
+ }else if(location.hash)main.focus({preventScroll:true})
 }
 window.addEventListener("hashchange",render)
 render()

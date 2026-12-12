@@ -45,7 +45,17 @@ label.check{display:flex;align-items:center;gap:9px;font-size:16px}
 .picker-field li[aria-selected=true]{border-color:var(--accent);background:var(--faint)}
 .picker-field li:hover{background:#d6e7dc}
 .picker .between{gap:4px 10px}
-#load .primary:disabled{background:var(--muted);cursor:not-allowed}
+.primary:disabled{background:var(--muted);border-color:var(--muted);cursor:not-allowed}
+.media-settings{padding:0;min-width:0;border:0}
+.media-settings legend{padding:0 0 6px;font-size:19px;font-weight:600}
+.media-option{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);cursor:pointer}
+.media-option input{margin:0}
+.media-option span{min-width:0}
+.media-settings .note{font-size:15px;margin:12px 0;padding:12px}
+.media-settings .note p{margin-top:4px}
+.item .policy{grid-column:1/-1}
+.item a[aria-current]{background:var(--faint);border-color:var(--accent)}
+@media(max-width:560px){.media-option{align-items:flex-start}}
 .search{display:flex;gap:10px;flex:1}
 .search input{flex:1;font-size:20px;padding:12px 16px}
 .search button{padding-inline:26px}
