@@ -58,14 +58,14 @@ def register(db, source, revision, parts, mode):
             )
 
 
-def inspect_photo(path):
+def inspect_photo(path, embedding=True):
     if path.stat().st_size > 64 * 1024 * 1024:
         raise ValueError("image_size")
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TEMP", "TMP") if k in os.environ}
     with path.open("rb") as stream:
         return json.loads(
             subprocess.run(
-                [sys.executable, "-I", ROOT / "wardata/decode.py"],
+                [sys.executable, "-I", ROOT / "wardata/decode.py", str(int(embedding))],
                 stdin=stream,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -126,16 +126,16 @@ def write_stream(pool, token, path, chunks, expected, job):
                 raise ValueError("length")
             with pool.connection() as db:
                 ledger(db.local, db)
-                renew(db, job, 600)
+                check_job(db, job)
                 if size + len(chunk) > reserved:
                     extra = max(1_048_576, len(chunk))
                     require_space(db, extra)
                     reserved += extra
-            f.write(chunk)
-            f.flush()
-            hasher.update(chunk)
-            size += len(chunk)
-            with pool.connection() as db:
+                db.execute("SELECT id FROM settings FOR UPDATE")
+                f.write(chunk)
+                f.flush()
+                hasher.update(chunk)
+                size += len(chunk)
                 db.execute(
                     """UPDATE reservations SET size=%s,until_at=now()+interval '30 minutes'
                     WHERE id=%s""",
@@ -163,6 +163,7 @@ def store(db, path, sid, mode, sha):
     if row and row["state"] == "present" and target.is_file() and checksum(target) == sha:
         return row["id"]
     target.parent.mkdir(parents=True, exist_ok=True)
+    db.execute("SELECT id FROM settings FOR UPDATE")
     os.replace(path, target)
     db.execute("INSERT INTO storage_events(mode,delta,reason) VALUES(%s,%s,'write')", (mode, size))
     return db.execute(
@@ -200,7 +201,7 @@ def download(pool, job, chunks):
         reason = None
         if asset["kind"] == "photo":
             try:
-                info = inspect_photo(path)
+                info = inspect_photo(path, allowed(source, "embedding"))
             except (subprocess.SubprocessError, ValueError, OSError):
                 reason = "decode_failed"
         with pool.connection() as db:
@@ -216,7 +217,9 @@ def download(pool, job, chunks):
                     reason,
                     base64.b64decode(info["thumb"]) if info else None,
                     info.get("phash"),
-                    json.dumps(info["descriptor"]) if info else None,
+                    json.dumps(info["descriptor"])
+                    if info.get("descriptor") and allowed(source, "embedding")
+                    else None,
                     Jsonb(info.get("metadata", {})),
                     "pending"
                     if asset["kind"] in {"photo", "video"} and not reason
@@ -238,7 +241,7 @@ def telegram_chunks(client, source, payload):
         or str(getattr(msg.photo or msg.document, "id", None)) != payload["remote"]
     ):
         raise ValueError("unavailable")
-    yield from client.iter_download(msg.media)
+    yield from client.iter_download(msg.photo or msg.document)
 
 
 def receive(pool, client=None, fixture=None):
@@ -262,7 +265,7 @@ def receive(pool, client=None, fixture=None):
         download(pool, job, chunks)
     except LeaseLost:
         pass
-    except (Unavailable, errors.RPCError, ValueError, OSError, HTTPException) as exc:
+    except (Unavailable, errors.RPCError, ValueError, TypeError, OSError, HTTPException) as exc:
         with pool.connection() as db:
             state = "failed"
             delay = 0
@@ -276,7 +279,10 @@ def receive(pool, client=None, fixture=None):
             elif isinstance(exc, (OSError, errors.RPCError)) and job["fence"] < 4:
                 state = "pending"
                 delay = 2 ** job["fence"]
-            finish(db, job, state, reason, delay)
+            try:
+                finish(db, job, state, reason, delay)
+            except LeaseLost:
+                return True
             db.execute(
                 "UPDATE assets SET state=%s,reason=%s WHERE id=%s",
                 (state, reason, job["payload"]["asset"]),

@@ -151,6 +151,25 @@ export function Queue() {
             {label(j.status)} · {num(+j.age)} с
             <small>
               {j.reason} {j.status === "pending" && date(j.available_at)}
+              {j.status === "reconcile" && (
+                <button
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        "Проверьте оплату у провайдера. Разрешить повтор, который может тарифицироваться снова?",
+                      )
+                    )
+                      api("jobs/" + j.id + "/reconcile", {
+                        confirmed: true,
+                      }).then(
+                        () => set((n) => n + 1),
+                        (e) => fail(e.message),
+                      );
+                  }}
+                >
+                  Сверить оплату
+                </button>
+              )}
               {["failed", "blocked"].includes(j.status) && (
                 <button
                   onClick={() =>

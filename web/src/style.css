@@ -16,6 +16,9 @@ figure audio {
   max-width: 100%;
   display: block;
 }
+.field {
+  display: contents;
+}
 .logout {
   color: white;
   background: transparent;

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, date, useGet } from "./api";
 
 import { Attachment, type Asset } from "./Attachment";
-export type Post = {
+import { Layers, type Enriched } from "./Models";
+export type Post = Enriched & {
   assets: Asset[];
   id: number;
   revision: number;
@@ -22,8 +23,10 @@ function Detail({
   hit: Post;
   back: () => void;
 }) {
+  const [v, set] = useState(0);
   const { data: post, error } = useGet<Post>(
     "posts/" + hit.id + "?revision=" + hit.revision,
+    v,
   );
   return (
     <article id="post">
@@ -45,6 +48,7 @@ function Detail({
           {post.assets.map((item) => (
             <Attachment key={item.id} item={item} admin={admin} />
           ))}
+          <Layers post={post} admin={admin} refresh={() => set((t) => t + 1)} />
           <dl>
             <dt>Публикация</dt>
             <dd>№ {post.id}</dd>

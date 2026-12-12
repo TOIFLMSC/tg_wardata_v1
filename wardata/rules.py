@@ -69,14 +69,17 @@ def stages(source, rule):
     result = {}
     for name, on in [
         ("text", True),
+        ("embedding", True),
         ("photo", flags.photo),
         ("audio", flags.audio),
         ("video", flags.video),
         ("video_audio", flags.video and flags.audio),
         ("image_index", True),
     ]:
-        permission = "embedding" if name == "image_index" else "model"
-        if not allowed(source, permission) or (name != "text" and not allowed(source, "media")):
+        permission = "embedding" if name in {"image_index", "embedding"} else "model"
+        if not allowed(source, permission) or (
+            name not in {"text", "embedding"} and not allowed(source, "media")
+        ):
             result[name] = "blocked_by_grant"
         elif not on or (not rule.enrich and name != "image_index"):
             result[name] = "skipped_by_rule"

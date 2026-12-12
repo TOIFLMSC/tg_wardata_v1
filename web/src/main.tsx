@@ -52,6 +52,7 @@ function Login({ enter }: { enter: (s: Session) => void }) {
 }
 
 import { Sources, ImportPage } from "./Sources";
+import { Models } from "./Models";
 import { Storage } from "./Storage";
 import { Queue } from "./Queue";
 function App() {
@@ -76,6 +77,7 @@ function App() {
       import: "Импорт",
       queue: "Очередь",
       storage: "Хранилище",
+      models: "Модели",
       telemetry: "Телеметрия",
     });
   const current = Object.hasOwn(pages, page) ? page : "archive";
@@ -125,6 +127,7 @@ function App() {
           {current === "import" && <ImportPage />}
           {current === "queue" && <Queue />}
           {current === "storage" && <Storage />}
+          {current === "models" && <Models />}
           {current === "telemetry" && <Telemetry />}
         </main>
       )}

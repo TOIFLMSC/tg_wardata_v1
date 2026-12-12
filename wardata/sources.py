@@ -296,6 +296,27 @@ def action(rid: int, data: Action, user: Admin, db: DB):
     return load(rid, user, db)
 
 
+class Reconcile(Strict):
+    confirmed: Literal[True]
+
+
+@router.post("/jobs/{jid}/reconcile")
+def resolve_cost(jid: int, data: Reconcile, user: Admin, db: DB):
+    if not db.execute(
+        """UPDATE jobs SET status='failed',reason='reviewed'
+        WHERE id=%s AND status='reconcile'""",
+        (jid,),
+    ).rowcount:
+        raise HTTPException(409, "Сверка недоступна")
+    db.execute(
+        """UPDATE usage SET status='reviewed',finished=coalesce(finished,now())
+        WHERE job=%s AND status IN ('unknown','sending')""",
+        (jid,),
+    )
+    audit(db, user, "reconcile", jid)
+    return {"ok": True}
+
+
 @router.post("/jobs/{jid}/retry")
 def retry(jid: int, user: Admin, db: DB):
     row = db.execute(

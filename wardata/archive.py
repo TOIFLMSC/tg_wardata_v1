@@ -108,6 +108,9 @@ def ingest(db, source_id, record, mode="live", snapshot=None):
         revision,
         {"effective": effective, "version": source["version"]},
     )
+    from .pipeline import plan
+
+    plan(db, source, revision, effective)
     return pid, "edited" if post else "new"
 
 
@@ -149,6 +152,10 @@ def detail(db, user, pid, revision=None):
     ).fetchone()
     if not post:
         raise HTTPException(404, "Публикация недоступна")
+    post["steps"] = db.execute(
+        """SELECT id,kind,payload->>'stage' stage,status,reason,fence FROM jobs WHERE revision=%s ORDER BY id""",
+        (post["revision"],),
+    ).fetchall()
     post["assets"] = db.execute(
         """SELECT a.id,a.part,a.kind,a.expected,a.state,a.reason,a.pinned,
         a.metadata,a.compression,a.thumb IS NOT NULL has_thumb,b.mime,b.size,b.sha,

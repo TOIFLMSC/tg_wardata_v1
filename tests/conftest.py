@@ -34,8 +34,10 @@ def local(tmp_path_factory):
 def pool(local):
     with local.pool() as pool:
         with pool.connection() as db:
-            db.execute("TRUNCATE sources,monitor.samples,audit,previews,throttle CASCADE")
-            db.execute("UPDATE settings SET epoch=0,ledger_hash='',quota=20000000000")
+            db.execute("TRUNCATE sources,monitor.samples,audit,previews,throttle,usage CASCADE")
+            db.execute(
+                "UPDATE settings SET daily_usd=0,quality_approved=false,cleanup=false,epoch=0,ledger_hash='',quota=20000000000"
+            )
             (local.home / "revocations").write_bytes(b"")
         yield pool
 

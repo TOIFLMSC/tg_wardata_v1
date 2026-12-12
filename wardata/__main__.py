@@ -18,6 +18,8 @@ def main():
             "restore",
             "reader",
             "telegram",
+            "encoder",
+            "worker",
         ],
     )
     parser.add_argument("path", nargs="?")
@@ -34,6 +36,14 @@ def main():
             from .reader import run_reader
 
             run_reader(local, args.command == "telegram")
+        case "encoder":
+            from .vision import install
+
+            install(local)
+        case "worker":
+            from .worker import run
+
+            run(local)
         case "api":
             import uvicorn
 

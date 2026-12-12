@@ -51,11 +51,14 @@ const daysLabel = (n: number | null) =>
   n === null ? "Нет роста" : n === 0 ? "Порог достигнут" : num(n) + " дн.";
 
 function Policy({ info, update }: { info: Info; update: () => void }) {
+  const [busy, wait] = useState(false);
   const [preview, set] = useState<Preview>(),
     [issue, fail] = useState("");
   const [quota, limit] = useState(info.quota / 1e9),
     [cleanup, enable] = useState(info.cleanup);
   async function run() {
+    if (busy) return;
+    wait(true);
     fail("");
     try {
       if (!preview)
@@ -73,6 +76,8 @@ function Policy({ info, update }: { info: Info; update: () => void }) {
     } catch (e) {
       set(undefined);
       fail((e as Error).message);
+    } finally {
+      wait(false);
     }
   }
   return (
@@ -96,6 +101,7 @@ function Policy({ info, update }: { info: Info; update: () => void }) {
             required
             min={1}
             max={20}
+            disabled={busy}
             value={quota}
             onChange={(e) => {
               limit(+e.target.value);
@@ -106,6 +112,7 @@ function Policy({ info, update }: { info: Info; update: () => void }) {
         <label className="check">
           <input
             type="checkbox"
+            disabled={busy}
             checked={cleanup}
             onChange={(e) => {
               enable(e.target.checked);
@@ -143,7 +150,7 @@ function Policy({ info, update }: { info: Info; update: () => void }) {
           </div>
         )}
         {issue && <p role="alert">{issue}</p>}
-        <button className="primary">
+        <button disabled={busy} className="primary">
           {preview ? "Подтвердить правила" : "Рассчитать без удаления"}
         </button>
       </form>

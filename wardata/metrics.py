@@ -44,7 +44,7 @@ def health(db):
     return row
 
 
-def series(db, hours=1):
+def series(db, hours=1, stage=None):
     minutes = {1: 1, 24: 60, 168: 360, 720: 1440}[hours]
     now = datetime.now(UTC)
     step = timedelta(minutes=minutes)
@@ -77,6 +77,19 @@ def series(db, hours=1):
         for record in db.execute(sql, (step, start, start)):
             t = record.pop("t")
             by_time.setdefault(t, {}).update(record)
+    for event in db.execute(
+        """SELECT date_bin(%s,u.started,%s) t,count(*) calls,
+        count(*) FILTER(WHERE u.status NOT IN ('ready','sending')) model_errors,
+        sum(input_tokens) tokens_in,sum(output_tokens) tokens_out,sum(cached_tokens) cached,
+        sum(seconds) seconds,sum(images) images,sum(amount)::float8 usd,
+        count(*) FILTER(WHERE amount IS NULL) unpriced,
+        percentile_cont(.95) WITHIN GROUP(ORDER BY extract(epoch FROM finished-started)::float8) model_p95
+        FROM usage u JOIN model_versions m ON m.id=u.model_version
+        WHERE started>=%s AND (%s::text IS NULL OR stage=%s) GROUP BY 1""",
+        (step, start, start, stage, stage),
+    ):
+        t = event.pop("t")
+        by_time.setdefault(t, {}).update(event)
     return [
         {
             "at": t,

@@ -100,7 +100,9 @@ def cleanup(pool):
         info = capacity(db)
         if (
             info["used"] + info["reserved"] < 0.9 * info["quota"]
-            or not db.execute("SELECT cleanup FROM settings").fetchone()["cleanup"]
+            or not db.execute(
+                "SELECT (cleanup AND quality_approved) AS cleanup FROM settings"
+            ).fetchone()["cleanup"]
         ):
             return 0
     removed = 0
@@ -110,7 +112,9 @@ def cleanup(pool):
             usage = capacity(db)
             if (
                 usage["used"] + usage["reserved"] <= 0.8 * usage["quota"]
-                or not db.execute("SELECT cleanup FROM settings").fetchone()["cleanup"]
+                or not db.execute(
+                    "SELECT (cleanup AND quality_approved) AS cleanup FROM settings"
+                ).fetchone()["cleanup"]
             ):
                 break
             eligible = candidates(db)
@@ -184,9 +188,13 @@ def storage(user: Admin, db: DB, days: int = 30, daily: int | None = None):
        (SELECT count(*) FROM assets WHERE pinned) pinned,
        (SELECT coalesce(sum(b.size),0)::bigint FROM assets a JOIN blobs b ON b.id=a.active
            WHERE b.state='present') logical,
-       (SELECT coalesce(sum(expected),0)::bigint FROM assets WHERE state='pending') backlog
+       (SELECT coalesce(sum(a.expected),0)::bigint FROM assets a JOIN revisions r ON r.id=a.revision
+           JOIN jobs j ON j.kind='download' AND j.payload->>'asset'=a.id::text
+           WHERE r.mode IN ('latest','dates') AND a.state='pending' AND j.status='pending') backlog
        FROM settings""").fetchone()
-    rates = db.execute("""SELECT count(distinct bucket::date) FILTER(WHERE bucket<date_trunc('day',now())) days,
+    rates = db.execute("""SELECT (SELECT count(*) FROM (SELECT (bucket AT TIME ZONE 'Europe/Moscow')::date AS d
+           FROM monitor.samples WHERE bucket>=now()-interval '31 days'
+             AND bucket<date_trunc('day',now(),'Europe/Moscow') GROUP BY 1 HAVING count(*)>=1440) full_days) days,
         (max((metrics->>'used')::bigint) FILTER(WHERE bucket=(SELECT max(bucket) FROM monitor.samples))
         -(array_agg((metrics->>'used')::bigint ORDER BY bucket))[1])::float8/
         greatest(1,extract(epoch FROM max(bucket)-min(bucket))/86400) trend
@@ -263,6 +271,12 @@ def confirm(data: Confirmation, user: Admin, db: DB):
         AND version=(SELECT policy_version FROM settings) RETURNING plan""",
         (data.id, user.name),
     ).fetchone()
+    if (
+        row
+        and row["plan"]["cleanup"]
+        and not db.execute("SELECT quality_approved FROM settings").fetchone()["quality_approved"]
+    ):
+        raise HTTPException(409, "Нужно утвердить профиль качества в разделе моделей")
     if not row or row["plan"]["quota"] < info["used"] + info["reserved"]:
         raise HTTPException(409, "Повторите расчёт")
     db.execute(

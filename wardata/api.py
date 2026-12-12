@@ -140,10 +140,10 @@ def create_app(local, monitor=True):
         return metrics.health(db)
 
     @app.get("/v1/telemetry/series")
-    def series(user: Admin, db: DB, hours: int = 1):
+    def series(user: Admin, db: DB, hours: int = 1, stage: str | None = None):
         if hours not in (1, 24, 168, 720):
             raise HTTPException(422, "Неизвестный период")
-        return metrics.series(db, hours)
+        return metrics.series(db, hours, stage)
 
     from .sources import router
 
@@ -151,6 +151,9 @@ def create_app(local, monitor=True):
     from .storage import router as files
 
     app.include_router(files)
+    from .models import router as models
+
+    app.include_router(models)
     if (ROOT / "web/dist").is_dir():
         app.mount("/", StaticFiles(directory=ROOT / "web/dist", html=True))
     return app

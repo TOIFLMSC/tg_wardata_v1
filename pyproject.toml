@@ -15,6 +15,7 @@ dependencies = [
   "pillow>=11.3",
   "numpy>=2.2",
   "python-multipart>=0.0.20",
+  "onnxruntime>=1.22,<2",
 ]
 
 [dependency-groups]

@@ -22,7 +22,12 @@ def verify(local, db, replay=False):
             raise ValueError
         prev = ""
         for index, line in enumerate(lines, 1):
-            payload, check = json.loads(line)
+            entry = json.loads(line)
+            if len(entry) == 4 and index <= row["epoch"]:
+                # Pre-checksum events can only be trusted up to a known database digest.
+                payload, check = line, digest(line)
+            else:
+                payload, check = entry
             if digest(payload) != check:
                 raise ValueError
             number, origin, external, previous = json.loads(payload)

@@ -19,6 +19,19 @@ const metrics: Metric[] = [
   ["completed", "Завершено", ""],
   ["p50", "На пост · медиана", "с"],
   ["p95", "На пост · p95", "с"],
+  ["calls", "Вызовы моделей", ""],
+  ["model_errors", "Ошибки моделей", ""],
+  ["tokens_in", "Входные токены", ""],
+  ["tokens_out", "Выходные токены", ""],
+  ["cached", "Из кэша", ""],
+  ["images", "Изображения", ""],
+  ["seconds", "Речь", "с"],
+  ["usd", "Расходы", "USD"],
+  ["unpriced", "Стоимость неизвестна", ""],
+  ["model_p95", "Вызов модели · p95", "с"],
+  ["used", "WarData", "ГБ", 1e9],
+  ["disk_free", "Свободно на диске", "ГБ", 1e9],
+  ["reserved", "Резервы", "МБ", 1e6],
   ["cpu", "Процессор", "%"],
   ["ram", "Оперативная память", "ГБ", 1e9],
   ["capacity", "Всего памяти", "ГБ", 1e9],
@@ -108,6 +121,7 @@ function Plot({
   );
 }
 export function Telemetry() {
+  const [stage, filter] = useState("");
   const [hours, period] = useState(1),
     [index, pick] = useState(-1),
     [tick, refresh] = useState(0),
@@ -118,7 +132,7 @@ export function Telemetry() {
     return () => clearInterval(timer);
   }, [paused]);
   const { data, error } = useGet<Point[]>(
-    "telemetry/series?hours=" + hours,
+    "telemetry/series?hours=" + hours + (stage ? "&stage=" + stage : ""),
     tick,
   );
   const { data: health, error: issue } = useGet<{
@@ -130,6 +144,19 @@ export function Telemetry() {
     <div className="stack">
       <div className="between">
         <h1>Телеметрия</h1>
+        <select
+          aria-label="Этап модели"
+          value={stage}
+          onChange={(e) => filter(e.target.value)}
+        >
+          <option value="">Все модели</option>
+          <option value="text">Текст</option>
+          <option value="photo">Фото</option>
+          <option value="video">Видео</option>
+          <option value="audio">Речь</option>
+          <option value="embedding">Векторы</option>
+        </select>
+        <a href="#queue">К очереди</a>
         <div className="row">
           <select
             aria-label="Период"
