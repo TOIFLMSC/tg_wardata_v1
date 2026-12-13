@@ -80,6 +80,7 @@ def resolved(token: UUID, user: Admin, db: DB):
 
 
 class Create(Strict):
+    text_analysis: StrictBool | None = None
     start: StrictBool = False
     save_media: StrictBool = False
     preview_id: UUID
@@ -92,13 +93,33 @@ def create(data: Create, user: Admin, db: DB):
     if not row["external_id"] or row["error"]:
         raise HTTPException(409, "Нужна проверка публичного канала")
     return register(
-        db, user, row, data.media_analysis, start=data.start, save_media=data.save_media
+        db,
+        user,
+        row,
+        data.media_analysis,
+        start=data.start,
+        save_media=data.save_media,
+        text_analysis=data.text_analysis,
     )
 
 
-def register(db, user, row, analysis, *, skip_existing=False, start=False, save_media=False):
+def register(
+    db,
+    user,
+    row,
+    analysis,
+    *,
+    skip_existing=False,
+    start=False,
+    save_media=False,
+    text_analysis=None,
+):
     demo = row["origin"] == "synthetic"
-    settings = Rule(media_analysis=analysis, save_media=demo or save_media)
+    settings = Rule(
+        media_analysis=analysis,
+        save_media=demo or save_media,
+        text_analysis=None if demo else text_analysis,
+    )
     rule = Jsonb(settings.model_dump(mode="json"))
     active = start and not demo
     flags = (

@@ -279,6 +279,18 @@ export function Models() {
                 maximumFractionDigits: 9,
               })}
             </p>
+            <p>
+              Осталось на сегодня · ${" "}
+              {Math.max(0, +info.daily_usd - +info.spent).toLocaleString(
+                "ru-RU",
+                { maximumFractionDigits: 6 },
+              )}{" "}
+              из $ {+info.daily_usd}
+            </p>
+            <small>
+              Общий лимит WarData обновляется в полночь по Москве. При нехватке
+              средств тексты остаются в локальном поиске.
+            </small>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -295,6 +307,7 @@ export function Models() {
                   type="number"
                   min={0}
                   step=".01"
+                  key={info.daily_usd}
                   name="budget"
                   defaultValue={info.daily_usd}
                   required

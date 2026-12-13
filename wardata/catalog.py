@@ -266,6 +266,7 @@ def catalog(data: Fetch, request: Request, user: Admin, db: DB):
 
 
 class Selection(Strict):
+    text_analysis: StrictBool | None = None
     start: StrictBool = False
     save_media: StrictBool = False
     version: UUID
@@ -293,6 +294,7 @@ def add(data: Selection, request: Request, user: Admin, db: DB):
             skip_existing=True,
             start=data.start,
             save_media=data.save_media,
+            text_analysis=data.text_analysis,
         )
         if source:
             added.append(source["id"])

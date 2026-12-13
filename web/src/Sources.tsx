@@ -1,9 +1,11 @@
 import { useRef, useEffect, useState, useCallback } from "react";
 import { api, date, useGet } from "./api";
 import { ChannelPicker } from "./ChannelPicker";
+import { TextAnalysis } from "./TextAnalysis";
 import { Telegram } from "./Telegram";
 export type Flags = { photo: boolean; video: boolean; audio: boolean };
 type Rules = {
+  text_analysis: boolean | null;
   save_media: boolean;
   send_openai: boolean;
   zarya: boolean;
@@ -101,9 +103,11 @@ export function Sources() {
   const [notice, notify] = useState("");
   const [analysis, change] = useState(defaults);
   const [draft, setDraft] = useState<string[]>([]);
+  const [draftText, rememberText] = useState(true);
   const [draftMedia, rememberMedia] = useState(false);
   const [manualVersion, nextManual] = useState(0);
-  function manual(ids = draft, media = draftMedia) {
+  function manual(ids = draft, media = draftMedia, text = draftText) {
+    rememberText(!ids.length || text);
     setDraft(ids);
     rememberMedia(ids.length > 0 && media);
     nextManual((n) => n + 1);
@@ -121,6 +125,7 @@ export function Sources() {
       showPicker(false);
       setDraft([]);
       rememberMedia(false);
+      rememberText(true);
     }
   }, []);
   const [v, refresh] = useState(0),
@@ -156,17 +161,20 @@ export function Sources() {
           close={() => {
             setDraft([]);
             rememberMedia(false);
+            rememberText(true);
             showPicker(false);
           }}
           manual={manual}
           draft={draft}
           draftMedia={draftMedia}
+          draftText={draftText}
           analysis={analysis}
           change={change}
           complete={({ added, skipped }) => {
             showPicker(false);
             setDraft([]);
             rememberMedia(false);
+            rememberText(true);
             search("");
             reload(added[0] || 0);
             notify(
@@ -252,6 +260,7 @@ function Create({
   change: (value: Flags) => void;
 }) {
   const [origin, mode] = useState("telegram"),
+    [textAnalysis, setTextAnalysis] = useState(true),
     [saveMedia, setMedia] = useState(false),
     [handle, type] = useState(""),
     [preview, set] = useState<Preview>(),
@@ -286,6 +295,7 @@ function Create({
                   preview_id: preview.id,
                   media_analysis: analysis,
                   start: origin === "telegram",
+                  text_analysis: origin === "telegram" && textAnalysis,
                   save_media: origin === "telegram" && saveMedia,
                 })
               ).id,
@@ -335,6 +345,9 @@ function Create({
         </p>
       )}
       {origin === "telegram" && (
+        <TextAnalysis enabled={textAnalysis} change={setTextAnalysis} />
+      )}
+      {origin === "telegram" && (
         <label className="check">
           <input
             type="checkbox"
@@ -382,7 +395,13 @@ function Editor({
   source: Source;
   reload: (id: number) => void;
 }) {
-  const [r, set] = useState(s.rules),
+  const [r, set] = useState(() => ({
+      ...s.rules,
+      text_analysis:
+        s.rules.text_analysis ??
+        (!s.permissions.length ||
+          (s.permissions.includes("openai") && s.rules.enrich)),
+    })),
     [error, fail] = useState(""),
     [text, type] = useState(""),
     [example, result] = useState("");
@@ -509,6 +528,10 @@ function Editor({
       >
         {s.local_settings && (
           <>
+            <TextAnalysis
+              enabled={r.text_analysis}
+              change={(text_analysis) => set({ ...r, text_analysis })}
+            />
             <label className="check">
               <input
                 type="checkbox"
@@ -580,7 +603,7 @@ function Editor({
         </label>
         {s.local_settings && (
           <details>
-            <summary>OpenAI, Заря и читатели</summary>
+            <summary>Дополнительная обработка и доступ</summary>
             <label className="check">
               <input
                 type="checkbox"
@@ -593,7 +616,7 @@ function Editor({
                   })
                 }
               />
-              Разрешить отправку материалов в OpenAI
+              Разрешить OpenAI для вложений, векторов текста и брифов
             </label>
             <small>
               Запросы к внешним моделям расходуют бюджет. Выбор моделей и лимиты
@@ -625,7 +648,9 @@ function Editor({
               checked={r.enrich}
               onChange={(e) => set({ ...r, enrich: e.target.checked })}
             />
-            Обогащать новые записи
+            {s.local_settings
+              ? "Обрабатывать вложения и векторы текста"
+              : "Обогащать новые записи"}
           </label>
         )}
         <details>
@@ -958,6 +983,14 @@ export function ImportPage() {
               <p>
                 Правила № {source.version} · до {source.rules.daily} в сутки
               </p>
+              {source.local_settings && (
+                <p>
+                  Текст и подписи ·{" "}
+                  {source.effective.text === "pending"
+                    ? "анализ моделью"
+                    : "локальная разметка"}
+                </p>
+              )}
               {(!source.local_settings || source.rules.save_media) && (
                 <p>
                   <b>Анализ моделями</b>
@@ -1000,8 +1033,8 @@ export function ImportPage() {
                     " · неизвестный язык — " +
                     unknownAction[source.rules.unknown]}
                 <br />
-                Пересылки · {source.rules.forwards ? "да" : "нет"} · Обогащение
-                ·{" "}
+                Пересылки · {source.rules.forwards ? "да" : "нет"} ·{" "}
+                {source.local_settings ? "Доп. обработка" : "Обогащение"}·{" "}
                 {source.rules.enrich &&
                 (!source.local_settings ||
                   source.rules.save_media ||

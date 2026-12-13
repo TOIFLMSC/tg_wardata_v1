@@ -1,4 +1,5 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { TextAnalysis } from "./TextAnalysis";
 import { api } from "./api";
 import type { Flags } from "./Sources";
 import "./channels.css";
@@ -163,6 +164,7 @@ function Folders({
 export function ChannelPicker({
   draft,
   draftMedia,
+  draftText,
   close,
   manual,
   complete,
@@ -170,8 +172,9 @@ export function ChannelPicker({
   change,
 }: {
   close: () => void;
-  manual: (chosen: string[], media: boolean) => void;
+  manual: (chosen: string[], media: boolean, text: boolean) => void;
   draftMedia: boolean;
+  draftText: boolean;
   draft: string[];
   complete: (result: Selection) => void;
   analysis: Flags;
@@ -183,6 +186,7 @@ export function ChannelPicker({
   const [list, setList] = useState<List>();
   const [attempt, refresh] = useState(0);
   const [error, fail] = useState("");
+  const [textAnalysis, setTextAnalysis] = useState(draftText);
   const [saveMedia, setMedia] = useState(draftMedia);
   const [pending, save] = useState(false);
   const [folder, setFolder] = useState("");
@@ -280,6 +284,7 @@ export function ChannelPicker({
           ids: chosen.map((c) => c.external_id),
           media_analysis: analysis,
           start: true,
+          text_analysis: textAnalysis,
           save_media: saveMedia,
         }),
       );
@@ -329,7 +334,7 @@ export function ChannelPicker({
         </button>
         <button
           disabled={pending}
-          onClick={() => manual([...picked], saveMedia)}
+          onClick={() => manual([...picked], saveMedia, textAnalysis)}
         >
           По ссылке
         </button>
@@ -438,7 +443,12 @@ export function ChannelPicker({
           )}
           <div className="catalog-actions">
             <fieldset disabled={pending}>
-              <legend>Локальный архив</legend>
+              <legend>Сбор публикаций</legend>
+              <TextAnalysis
+                enabled={textAnalysis}
+                change={setTextAnalysis}
+                compact
+              />
               <label>
                 <input
                   type="checkbox"

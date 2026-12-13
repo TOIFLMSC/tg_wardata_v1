@@ -18,9 +18,13 @@ def plan(db, source, revision, effective, run="first", *, original=None):
     external = allowed(source, "openai") and (
         original is None or not local_settings(source) or original.send_openai
     )
-    if local_settings(source) and not external:
-        # The local text index is already scheduled by ingest.
-        tasks = []
+    if local_settings(source):
+        # The index runs independently. Text classification cannot authorize other stages.
+        tasks = [("embedding", None)] if external else []
+        if effective["text"] == "pending":
+            row = db.execute("SELECT body FROM revisions WHERE id=%s", (revision,)).fetchone()
+            if row["body"].strip():
+                tasks.append(("text", None))
     for asset in assets:
         for stage in {
             "photo": ["photo", "image_index", "compress"],
@@ -55,7 +59,11 @@ def plan(db, source, revision, effective, run="first", *, original=None):
         state = effective.get(stage, "pending")
         if stage in ("compress", "preview"):
             state = "pending" if allowed(source, "media") else "blocked_by_grant"
-        elif version["provider"] == "openai" and not external:
+        elif (
+            version["provider"] == "openai"
+            and not external
+            and not (stage == "text" and allowed(source, "text_openai"))
+        ):
             state = "blocked_by_grant"
         if state != "pending":
             db.execute(

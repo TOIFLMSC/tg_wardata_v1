@@ -100,6 +100,8 @@ def test_existing_channel(page, pool):
     expect(page.get_by_text("Зарегистрировать допуск")).to_have_count(0)
     start = page.get_by_role("button", name="Включить сбор", exact=True)
     expect(start).to_be_visible()
+    text = page.get_by_label("Анализировать текст и подписи")
+    expect(text).to_be_checked()
     interval = page.get_by_label("Опрос, секунд")
     interval.fill("10")
     start.click()
@@ -116,10 +118,16 @@ def test_existing_channel(page, pool):
     expect(page.get_by_text("Остановить опрос")).to_be_visible()
     with pool.connection() as db:
         row = db.execute("SELECT * FROM sources WHERE origin='telegram'").fetchone()
-        assert not row["paused"] and row["permissions"] == ["archive", "read"]
+        assert not row["paused"] and row["permissions"] == [
+            "archive",
+            "read",
+            "model",
+            "text_openai",
+        ]
         assert row["rules"]["interval"] == 600 and row["rules"]["exclude"] == ["реклама"]
     page.get_by_text("Остановить опрос").click()
     expect(page.get_by_text("Включить опрос")).to_be_visible()
+    text.uncheck()
     page.get_by_label("Сохранять вложения").check()
     page.locator("fieldset.media-settings").get_by_label("Видео", exact=True).uncheck()
     page.get_by_text("Сохранить правила").click()
@@ -129,6 +137,7 @@ def test_existing_channel(page, pool):
         assert (
             row["paused"] and "media" in row["permissions"] and "openai" not in row["permissions"]
         )
+        assert "text_openai" not in row["permissions"]
         assert row["rules"]["media_analysis"] == {"photo": True, "video": False, "audio": True}
         assert not db.execute(
             "SELECT managed_collection FROM sources WHERE origin='synthetic'"
