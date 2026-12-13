@@ -18,7 +18,11 @@ from .archive import Strict
 from .extraction import Facts, Observation
 
 # USD per million input/output tokens or per minute for the transcription endpoint.
+# Read multipliers for cached inputs. Default 30m writes cost 1.25x.
+CACHE_READ = {"gpt-6-luna": 0.1, "gpt-6.1-terra": 0.05}
 PRICES = {
+    "gpt-6-luna": (0.1, 0.5),
+    "gpt-6.1-terra": (1.0, 5.0),
     "gpt-5.4-nano": (0.2, 1.25),
     "gpt-4.1-mini": (0.4, 1.6),
     "gpt-4.1": (2, 8),
@@ -27,7 +31,7 @@ PRICES = {
 }
 CHAT = ["gpt-5.4-nano", "gpt-4.1-mini", "gpt-4.1"]
 CATALOG = {
-    "text": CHAT,
+    "text": [*CACHE_READ, *CHAT],
     "photo": CHAT[1:],
     "video": CHAT[1:][::-1],
     "audio": ["gpt-transcribe"],
@@ -83,6 +87,8 @@ def estimate(cfg, text, images, seconds):
     rate, out = PRICES[cfg.model]
     if cfg.stage == "audio":
         return round(max(1, math.ceil(seconds / 60)) * rate, 6)
+    if cfg.model in CACHE_READ:
+        rate *= 1.25
     return (
         math.ceil((len(text.encode()) + 2500 + len(images) * 4096) * rate + cfg.max_output * out)
         / 1e6
@@ -107,18 +113,23 @@ def usage(db, uid, cfg, result, status):
     info = result.get("usage", {})
     inputs = info.get("input_tokens", info.get("prompt_tokens"))
     outputs = info.get("output_tokens")
-    cached = info.get("input_tokens_details", {}).get("cached_tokens")
-    amount = None
+    details = info.get("input_tokens_details") or {}
+    cached = details.get("cached_tokens")
+    amount = Decimal(0) if status == "not_sent" else None
     rate, out = PRICES[cfg.model]
     if cfg.stage == "audio" and status == "ready":
         seconds = db.execute("SELECT seconds FROM usage WHERE id=%s", (uid,)).fetchone()["seconds"]
         amount = Decimal(str(rate)) * Decimal(str(seconds)) / 60
     elif inputs is not None and (outputs is not None or not out):
-        amount = (
-            (inputs - Decimal("0.90" if cfg.model == "gpt-5.4-nano" else "0.75") * (cached or 0))
-            * Decimal(str(rate))
-            + (outputs or 0) * Decimal(str(out))
-        ) / 1000000
+        read_rate = CACHE_READ.get(cfg.model, 0.1 if cfg.model == "gpt-5.4-nano" else 0.25)
+        weighted = inputs - (cached or 0) * (1 - Decimal(str(read_rate)))
+        if cfg.model in CACHE_READ:
+            writes = details.get("cache_write_tokens") or 0
+            long_writes = (details.get("cache_write_tokens_details") or {}).get(
+                "ttl_12h_tokens"
+            ) or 0
+            weighted += (writes - long_writes) * Decimal("0.25") + long_writes * Decimal("1.5")
+        amount = (weighted * Decimal(str(rate)) + (outputs or 0) * Decimal(str(out))) / 1000000
     db.execute(
         """UPDATE usage SET status=%s,amount=%s,input_tokens=%s,output_tokens=%s,cached_tokens=%s,
         finished=now(),request_id=%s WHERE id=%s AND finished IS NULL""",
@@ -140,10 +151,17 @@ def request(local, cfg, text="", images=(), audio=None):
         route = "responses"
         if cfg.stage == "text":
             instruction = (
-                "Извлеки только имена, события, рубрики, ключевые слова и даты. "
-                "Все значения, кроме рубрик, буквально входят в quote. Для каждой цитаты "
-                "скопируй точную уникальную подстроку, сохраняя регистр и пунктуацию. "
-                "Отличай планы, отрицания и сообщения. Не придумывай факты."
+                "Разметь публикацию для поиска. Верни facts без пересказа. Проверь все пять полей. "
+                "Для каждого содержательного поста, включая короткие подписи, обязательно укажи "
+                "topics (одна или две русские предметные рубрики) и terms (от одного до трёх "
+                "поисковых слов или коротких словосочетаний из текста). Каждый элемент отдельным фактом. "
+                "В names выпиши каждое имя человека полностью как в тексте. В dates выдели все даты, "
+                "включая годы и слова вчера, сегодня, завтра. Не нормализуй дату, не включай предлоги "
+                "и слово года. В events выдели каждое действие отдельной дословной фразой. "
+                "Для сообщения ставь reported, для плана planned, отрицания denied, предположения uncertain. "
+                "В quote копируй точную уникальную подстроку источника с исходным регистром и пунктуацией. "
+                "Каждое value кроме topics должно быть подстрокой его quote. Не придумывай факты. "
+                "Если содержательных сведений нет, верни пустой список."
             )
             schema = Facts.model_json_schema()
             fact = schema["$defs"]["Fact"]
@@ -183,6 +201,8 @@ def request(local, cfg, text="", images=(), audio=None):
                 },
             }
         }
+    if cfg.model in CACHE_READ:
+        params["json"]["reasoning"] = {"effort": "none"}
     response = httpx.post(
         "https://api.openai.com/v1/" + route,
         headers={"Authorization": "Bearer " + key(local)},

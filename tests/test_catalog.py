@@ -205,6 +205,7 @@ def test_select_channels(populated, page, pool):
     search.fill("@CHANNEL_3")
     expect(tiles).to_have_count(1)
     tiles.first.press("Enter")
+    expect(panel.get_by_label("Анализировать текст и подписи")).to_be_checked()
     expect(panel.get_by_label("Сохранять вложения")).not_to_be_checked()
     panel.get_by_label("Сохранять вложения").check()
     panel.get_by_role("button", name="По ссылке").click()
@@ -233,6 +234,7 @@ def test_select_channels(populated, page, pool):
         rows = db.execute("SELECT * FROM sources WHERE origin='telegram'").fetchall()
         assert {r["external_id"] for r in rows} == {"1", "2", "3"}
         assert all(r["rules"]["media_analysis"] == FLAGS for r in rows)
+        assert all("text_openai" in r["permissions"] for r in rows)
         assert all(
             not r["paused"] and "media" in r["permissions"] and "openai" not in r["permissions"]
             for r in rows
@@ -306,6 +308,7 @@ def test_add_by_public_link(populated, page, pool):
     page.get_by_role("button", name="По ссылке", exact=True).click()
     page.get_by_label("Имя или ссылка").fill("https://t.me/city_news")
     expect(page.get_by_label("Сохранять вложения")).not_to_be_checked()
+    expect(page.get_by_label("Анализировать текст и подписи")).to_be_checked()
     with page.expect_response("**/sources/preview"):
         page.get_by_role("button", name="Проверить канал", exact=True).click()
     with pool.connection() as db:
@@ -317,5 +320,10 @@ def test_add_by_public_link(populated, page, pool):
     expect(page.get_by_text("Остановить опрос")).to_be_visible()
     with pool.connection() as db:
         row = db.execute("SELECT * FROM sources WHERE origin='telegram'").fetchone()
-        assert not row["paused"] and row["permissions"] == ["archive", "read"]
+        assert not row["paused"] and row["permissions"] == [
+            "archive",
+            "read",
+            "model",
+            "text_openai",
+        ]
         assert row["readers"] == [] and not row["rules"]["save_media"]

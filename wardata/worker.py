@@ -47,6 +47,7 @@ def permission(db, job, config):
         stage not in ("compress", "preview")
         and config.provider == "openai"
         and not allowed(source, "openai")
+        and not (stage == "text" and allowed(source, "text_openai"))
     ):
         raise Blocked("blocked_by_grant")
     if status != "pending":
@@ -92,6 +93,10 @@ def paid(pool, job, cfg, seq, text="", images=(), audio=None, seconds=0):
             raise ValueError("schema")
         status = "ready"
         return parsed
+    except HTTPException:
+        # The local key could not be loaded before the HTTP request.
+        status = "not_sent"
+        raise
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code < 500:
             status = "rejected"

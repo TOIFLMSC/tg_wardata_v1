@@ -93,6 +93,9 @@ def probe(pool, cfg, version):
 
             Facts.model_validate(values)
         status = "ready"
+    except HTTPException:
+        status = "not_sent"
+        raise
     finally:
         with pool.connection() as db:
             provider.usage(db, uid, cfg, result, status)

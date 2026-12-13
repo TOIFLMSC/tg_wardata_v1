@@ -19,6 +19,8 @@ class Analysis(Strict):
 
 
 class Rule(Strict):
+    # Earlier snapshots used one switch for text, embeddings and media.
+    text_analysis: StrictBool | None = None
     save_media: StrictBool = False
     send_openai: StrictBool = False
     zarya: StrictBool = False
@@ -49,6 +51,12 @@ class Rule(Strict):
         ):
             raise ValueError("Пустая или длинная фраза")
         return self
+
+    @property
+    def analyze_text(self):
+        return (
+            self.send_openai and self.enrich if self.text_analysis is None else self.text_analysis
+        )
 
     def decide(self, record: Record):
         posted = min(p.date for p in record.parts).astimezone(ZONE).date()
@@ -87,6 +95,10 @@ def permissions(rule):
         result.append("media")
     if rule.save_media or rule.send_openai:
         result.extend(["model", "embedding"])
+    elif rule.analyze_text:
+        result.append("model")
+    if rule.analyze_text:
+        result.append("text_openai")
     if rule.send_openai:
         result.append("openai")
     if rule.zarya:
@@ -114,6 +126,16 @@ def stages(source, rule):
         ("video_audio", flags.video and flags.audio),
         ("image_index", True),
     ]:
+        if name == "text" and local_settings(source):
+            result[name] = (
+                "skipped_by_rule"
+                if not rule.analyze_text
+                else "pending"
+                if allowed(source, "model")
+                and (allowed(source, "text_openai") or allowed(source, "openai"))
+                else "blocked_by_grant"
+            )
+            continue
         permission = "embedding" if name in {"image_index", "embedding"} else "model"
         if not allowed(source, permission) or (
             name not in {"text", "embedding"} and not allowed(source, "media")
@@ -178,7 +200,7 @@ def update_rules(db, source, changes):
                 WHERE source_id=%s AND status IN ('pending','running') AND (
                    payload->>'stage'=ANY(%s)
                    OR (%s AND payload->>'asset' IS NOT NULL)
-                   OR (%s AND kind='enrich' AND payload->>'stage' NOT IN ('compress','preview')
+                   OR (%s AND kind='enrich' AND payload->>'stage' NOT IN ('compress','preview','text')
                       AND (payload->>'model')::bigint IN
                          (SELECT id FROM model_versions WHERE provider='openai')))
                 RETURNING id, fence, status, kind, payload
